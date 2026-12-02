@@ -1,5 +1,5 @@
 import { execFile } from 'child_process'
-import { app, BrowserWindow, desktopCapturer, nativeImage, nativeTheme, session, shell } from 'electron'
+import { app, BrowserWindow, desktopCapturer, nativeImage, nativeTheme, screen, session, shell } from 'electron'
 import { writeFileSync } from 'fs'
 import os from 'os'
 import { join } from 'path'
@@ -97,11 +97,12 @@ function send(channel: string, payload: unknown): void {
 }
 
 function createWindow(): void {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize
   mainWindow = new BrowserWindow({
-    width: 1320,
-    height: 860,
-    minWidth: 1000,
-    minHeight: 640,
+    width: Math.min(1320, width),
+    height: Math.min(860, height),
+    minWidth: Math.min(1000, width),
+    minHeight: Math.min(640, height),
     frame: false,
     show: false,
     ...(supportsMica ? { backgroundMaterial: 'mica' as const } : { backgroundColor: '#202020' }),
