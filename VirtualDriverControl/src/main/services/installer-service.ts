@@ -161,20 +161,12 @@ export class InstallerService {
     }
   }
 
-  async installedReleaseTag(driver: ManagedDriverId): Promise<string | null> {
-    const read = async (path: string): Promise<string | null> => {
-      try {
-        const marker = JSON.parse(await fs.readFile(path, 'utf8')) as { tag?: string }
-        return marker.tag ?? null
-      } catch {
-        return null
-      }
+  private async readReleaseMarker(driver: ManagedDriverId): Promise<{ tag?: string; version?: string } | null> {
+    try {
+      return JSON.parse(await fs.readFile(this.markerPath(driver), 'utf8'))
+    } catch {
+      return null
     }
-    const tag = await read(this.markerPath(driver))
-    if (tag) return tag
-    // Legacy location used by the first installer iteration (display only).
-    if (driver === 'display') return read(join(this.getBaseDir(), 'installed_release.json'))
-    return null
   }
 
   /** Non-elevated device presence/status query. */
@@ -187,17 +179,26 @@ export class InstallerService {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          `Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' } | ForEach-Object { $_.Status } | ConvertTo-Json -Compress`
+          `$devices = @(Get-PnpDevice -PresentOnly -Class '${spec.className}' -ErrorAction SilentlyContinue |
+  Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' } | ForEach-Object {
+    $version = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_DriverVersion' -ErrorAction SilentlyContinue).Data
+    [pscustomobject]@{ status = $_.Status; version = $version }
+  })
+ConvertTo-Json -InputObject $devices -Compress`
         ],
         { windowsHide: true, timeout: 20_000 }
       )
       const trimmed = stdout.trim()
-      if (!trimmed) return { count: 0, statuses: [] }
-      const parsed = JSON.parse(trimmed) as string | string[]
-      const statuses = Array.isArray(parsed) ? parsed : [parsed]
-      return { count: statuses.length, statuses }
+      const devices = trimmed ? (JSON.parse(trimmed) as { status: string; version: string | null }[]) : []
+      const statuses = devices.map((device) => device.status)
+      const versions = [...new Set(devices.flatMap((device) => device.version ? [device.version] : []))]
+      const marker = versions.length === 1 ? await this.readReleaseMarker(driver) : null
+      const releaseTag = marker?.tag && devices.every((device) => device.version === marker.version)
+        ? marker.tag
+        : undefined
+      return { count: devices.length, statuses, versions, releaseTag }
     } catch {
-      return { count: 0, statuses: [] }
+      return { count: 0, statuses: [], versions: [] }
     }
   }
 
@@ -294,16 +295,11 @@ if ($LASTEXITCODE -ne 0) {
         const result = await this.runElevated(this.buildInstallScript(driver, packageDir, target, nefcon))
         if (!result.ok) return result
 
-        // 6. Record what we installed.
+        // 6. Record the release tag alongside the version Windows started.
         this.emitProgress({ phase: 'finalize', percent: -1, message: 'Finishing up…' })
-        try {
-          await fs.writeFile(
-            this.markerPath(driver),
-            JSON.stringify({ tag: release.tag, asset: release.asset.name, installedAt: new Date().toISOString() }, null, 2),
-            'utf8'
-          )
-        } catch {
-          // marker is best-effort
+        const version = result.detail?.match(/^RESULT: Windows started \d+ device\(s\) on version ([\d.]+)\.$/m)?.[1]
+        if (!result.rebootRequired && version) {
+          await fs.writeFile(this.markerPath(driver), JSON.stringify({ tag: release.tag, version }), 'utf8').catch(() => undefined)
         }
         return result
       } finally {
