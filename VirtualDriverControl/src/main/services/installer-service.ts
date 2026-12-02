@@ -3,7 +3,9 @@ import { createHash } from 'crypto'
 import { app } from 'electron'
 import { createWriteStream, promises as fs } from 'fs'
 import os from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
+import { Readable } from 'stream'
+import { pipeline } from 'stream/promises'
 import { promisify } from 'util'
 import type { InstallProgress, LifecycleResult, ManagedDeviceState, ManagedDriverId, ReleaseInfo } from '@shared/types'
 
@@ -20,7 +22,12 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set(['github.com', 'objects.githubusercontent
 const NEFCON = {
   tag: 'v1.17.40',
   url: 'https://github.com/nefarius/nefcon/releases/download/v1.17.40/nefcon_v1.17.40.zip',
-  sha256: '812bae7ed7dfb7d6d2284bc7de2f8ccebc92ed2a0b1ae893c53b337096e50c1a'
+  sha256: '812bae7ed7dfb7d6d2284bc7de2f8ccebc92ed2a0b1ae893c53b337096e50c1a',
+  binarySha256: {
+    ARM64: '9a68a8c14c7d7010a760e49b9224811eb3db6f0cee054ec7af8588b7c972c56c',
+    x64: 'dd5d6ee28800a328bae8cdfc3809d38e47e10eb7755d1845255ca9067a32dd0a',
+    x86: 'c221a5d4d115e0c539194bc20c2c0daba171fc21134985b80c76f40fec53529e'
+  }
 }
 
 interface DriverSpec {
@@ -28,8 +35,8 @@ interface DriverSpec {
   repo: string
   pickAsset: (names: string[]) => string | undefined
   infName: string
-  /** File whose Authenticode signature gets trusted before install. */
   signedBinary: string
+  catalogName: string
   hardwareId: string
   /**
    * PowerShell regex matched against Get-PnpDevice .HardwareID. Instance IDs
@@ -60,6 +67,7 @@ const DRIVERS: Record<ManagedDriverId, DriverSpec> = {
     },
     infName: 'MttVDD.inf',
     signedBinary: 'MttVDD.dll',
+    catalogName: 'mttvdd.cat',
     hardwareId: 'Root\\MttVDD',
     hardwareIdPattern: '^Root\\\\MttVDD$',
     className: 'Display',
@@ -75,6 +83,7 @@ const DRIVERS: Record<ManagedDriverId, DriverSpec> = {
     pickAsset: (names) => names.find((n) => /\.zip$/i.test(n)),
     infName: 'VirtualAudioDriver.inf',
     signedBinary: 'VirtualAudioDriver.sys',
+    catalogName: 'virtualaudiodriver.cat',
     hardwareId: 'Root\\VirtualAudioDriver',
     hardwareIdPattern: '^Root\\\\VirtualAudioDriver$',
     className: 'MEDIA',
@@ -126,7 +135,8 @@ export class InstallerService {
   async latestRelease(driver: ManagedDriverId): Promise<ReleaseInfo> {
     const spec = DRIVERS[driver]
     const response = await fetch(`https://api.github.com/repos/${spec.repo}/releases/latest`, {
-      headers: { 'User-Agent': 'Virtual-Driver-Control', Accept: 'application/vnd.github+json' }
+      headers: { 'User-Agent': 'Virtual-Driver-Control', Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(20_000)
     })
     if (!response.ok) throw new Error(`GitHub API responded ${response.status}`)
     const release = (await response.json()) as GithubRelease
@@ -177,7 +187,7 @@ export class InstallerService {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          `Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' } | ForEach-Object { $_.Status } | ConvertTo-Json -Compress`
+          `Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' } | ForEach-Object { $_.Status } | ConvertTo-Json -Compress`
         ],
         { windowsHide: true, timeout: 20_000 }
       )
@@ -248,54 +258,57 @@ if ($LASTEXITCODE -ne 0) {
         return { ok: false, error: `Refusing download from unexpected host: ${url.hostname}` }
       }
 
-      // 1. Download with progress.
-      const workDir = join(app.getPath('temp'), `vdd-install-${driver}-${Date.now()}`)
-      await fs.mkdir(workDir, { recursive: true })
-      const zipPath = join(workDir, release.asset.name)
-      await this.downloadFile(release.asset.downloadUrl, zipPath, release.asset.sizeBytes)
+      if (!release.asset.sha256 || !/^[a-f\d]{64}$/i.test(release.asset.sha256)) {
+        return { ok: false, error: `GitHub did not publish a valid SHA-256 checksum for ${release.asset.name}` }
+      }
 
-      // 2. Verify checksum against the digest GitHub publishes for the asset.
-      this.emitProgress({ phase: 'verify', percent: -1, message: 'Verifying package integrity…' })
-      if (release.asset.sha256) {
-        const actual = createHash('sha256').update(await fs.readFile(zipPath)).digest('hex')
-        if (actual.toLowerCase() !== release.asset.sha256.toLowerCase()) {
+      const workDir = await fs.mkdtemp(join(app.getPath('temp'), `vdd-install-${driver}-`))
+      try {
+        const zipPath = join(workDir, 'driver.zip')
+        await this.downloadFile(release.asset.downloadUrl, zipPath, release.asset.sizeBytes)
+
+        // 2. Verify checksum against the digest GitHub publishes for the asset.
+        this.emitProgress({ phase: 'verify', percent: -1, message: 'Verifying package integrity…' })
+        const actual = await fileSha256(zipPath)
+        if (actual !== release.asset.sha256.toLowerCase()) {
           return { ok: false, error: `Checksum mismatch - expected ${release.asset.sha256}, got ${actual}` }
         }
-      }
 
-      // 3. Extract.
-      this.emitProgress({ phase: 'extract', percent: -1, message: 'Extracting driver package…' })
-      const extractDir = join(workDir, 'extracted')
-      await execFileAsync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -Force -LiteralPath '${zipPath}' -DestinationPath '${extractDir}'`],
-        { windowsHide: true, timeout: 60_000 }
-      )
-      const infPath = await this.findFile(extractDir, new RegExp(`^${spec.infName.replace('.', '\\.')}$`, 'i'))
-      if (!infPath) return { ok: false, error: `Driver package did not contain ${spec.infName}` }
-      const packageDir = infPath.slice(0, infPath.lastIndexOf('\\'))
-
-      // 4. Make sure the nefcon install tool is available.
-      const nefcon = await this.ensureNefcon()
-
-      // 5. Elevated install.
-      this.emitProgress({ phase: 'install', percent: -1, message: `Installing ${spec.title} (this may prompt for elevation)…` })
-      const result = await this.runElevated(this.buildInstallScript(driver, packageDir, target, nefcon))
-      if (!result.ok) return result
-
-      // 6. Record what we installed.
-      this.emitProgress({ phase: 'finalize', percent: -1, message: 'Finishing up…' })
-      try {
-        await fs.writeFile(
-          this.markerPath(driver),
-          JSON.stringify({ tag: release.tag, asset: release.asset.name, installedAt: new Date().toISOString() }, null, 2),
-          'utf8'
+        // 3. Extract.
+        this.emitProgress({ phase: 'extract', percent: -1, message: 'Extracting driver package…' })
+        const extractDir = join(workDir, 'extracted')
+        await execFileAsync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -Force -LiteralPath ${psLiteral(zipPath)} -DestinationPath ${psLiteral(extractDir)}`],
+          { windowsHide: true, timeout: 60_000 }
         )
-      } catch {
-        // marker is best-effort
+        const infPath = await this.findFile(extractDir, new RegExp(`^${spec.infName.replace('.', '\\.')}$`, 'i'))
+        if (!infPath) return { ok: false, error: `Driver package did not contain ${spec.infName}` }
+        const packageDir = dirname(infPath)
+
+        // 4. Make sure the nefcon install tool is available.
+        const nefcon = await this.ensureNefcon()
+
+        // 5. Elevated install.
+        this.emitProgress({ phase: 'install', percent: -1, message: `Installing ${spec.title} (this may prompt for elevation)…` })
+        const result = await this.runElevated(this.buildInstallScript(driver, packageDir, target, nefcon))
+        if (!result.ok) return result
+
+        // 6. Record what we installed.
+        this.emitProgress({ phase: 'finalize', percent: -1, message: 'Finishing up…' })
+        try {
+          await fs.writeFile(
+            this.markerPath(driver),
+            JSON.stringify({ tag: release.tag, asset: release.asset.name, installedAt: new Date().toISOString() }, null, 2),
+            'utf8'
+          )
+        } catch {
+          // marker is best-effort
+        }
+        return result
+      } finally {
+        await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined)
       }
-      await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined)
-      return result
     })
   }
 
@@ -346,7 +359,8 @@ if ($LASTEXITCODE -ne 0) {
     const archDir = os.arch() === 'arm64' ? 'ARM64' : os.arch() === 'ia32' ? 'x86' : 'x64'
     const toolDir = join(app.getPath('userData'), 'tools', `nefcon-${NEFCON.tag}`)
     const exePath = join(toolDir, archDir, 'nefconc.exe')
-    if (await pathExists(exePath)) return exePath
+    const expected = NEFCON.binarySha256[archDir]
+    if (await fileSha256(exePath).catch(() => null) === expected) return exePath
 
     this.emitProgress({ phase: 'download', percent: -1, message: `Downloading nefcon ${NEFCON.tag} (device install tool)…` })
     const zipPath = join(app.getPath('temp'), `nefcon-${Date.now()}.zip`)
@@ -354,18 +368,20 @@ if ($LASTEXITCODE -ne 0) {
       await this.downloadFile(NEFCON.url, zipPath, 0)
 
       this.emitProgress({ phase: 'verify', percent: -1, message: 'Verifying nefcon integrity…' })
-      const actual = createHash('sha256').update(await fs.readFile(zipPath)).digest('hex')
-      if (actual.toLowerCase() !== NEFCON.sha256) {
+      const actual = await fileSha256(zipPath)
+      if (actual !== NEFCON.sha256) {
         throw new Error(`nefcon download failed checksum verification (expected ${NEFCON.sha256}, got ${actual})`)
       }
 
       await fs.mkdir(toolDir, { recursive: true })
       await execFileAsync(
         'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -Force -LiteralPath '${zipPath}' -DestinationPath '${toolDir}'`],
+        ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -Force -LiteralPath ${psLiteral(zipPath)} -DestinationPath ${psLiteral(toolDir)}`],
         { windowsHide: true, timeout: 60_000 }
       )
-      if (!(await pathExists(exePath))) throw new Error('nefcon package did not contain the expected binary')
+      if (await fileSha256(exePath).catch(() => null) !== expected) {
+        throw new Error('The extracted nefcon binary did not match its expected checksum')
+      }
       return exePath
     } finally {
       void fs.rm(zipPath, { force: true }).catch(() => undefined)
@@ -385,29 +401,38 @@ if ($LASTEXITCODE -ne 0) {
   }
 
   private async downloadFile(url: string, destination: string, expectedSize: number): Promise<void> {
-    const response = await fetch(url, { headers: { 'User-Agent': 'Virtual-Driver-Control' } })
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'Virtual-Driver-Control' },
+      signal: AbortSignal.timeout(90_000)
+    })
     if (!response.ok || !response.body) throw new Error(`Download failed with HTTP ${response.status}`)
+    if (!ALLOWED_DOWNLOAD_HOSTS.has(new URL(response.url).hostname)) {
+      await response.body.cancel()
+      throw new Error('The download redirected to an unexpected host')
+    }
 
     const total = Number(response.headers.get('content-length')) || expectedSize || 0
-    const out = createWriteStream(destination)
     const reader = response.body.getReader()
+    const reportProgress = this.emitProgress
     let received = 0
-    try {
+    async function* chunks(): AsyncGenerator<Uint8Array> {
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
         received += value.byteLength
-        if (!out.write(Buffer.from(value))) {
-          await new Promise<void>((resolve) => out.once('drain', resolve))
-        }
-        this.emitProgress({
+        reportProgress({
           phase: 'download',
-          percent: total > 0 ? Math.round((received / total) * 100) : -1,
+          percent: total > 0 ? Math.min(100, Math.round((received / total) * 100)) : -1,
           message: `Downloading ${(received / 1024).toFixed(0)} KB${total > 0 ? ` of ${(total / 1024).toFixed(0)} KB` : ''}…`
         })
+        yield value
       }
+    }
+    try {
+      await pipeline(Readable.from(chunks()), createWriteStream(destination, { flags: 'wx' }))
     } finally {
-      await new Promise<void>((resolve) => out.end(resolve))
+      await reader.cancel().catch(() => undefined)
+      reader.releaseLock()
     }
   }
 
@@ -436,13 +461,14 @@ if ($LASTEXITCODE -ne 0) {
 
     const wrapped = [
       `$ErrorActionPreference = 'Continue'`,
-      `Start-Transcript -Path '${logPath}' -Force | Out-Null`,
+      `Start-Transcript -Path ${psLiteral(logPath)} -Force | Out-Null`,
       `$script:failed = $false`,
+      `$script:rebootRequired = $false`,
       script,
       `Stop-Transcript | Out-Null`,
-      `if ($script:failed) { exit 1 } else { exit 0 }`
+      `if ($script:failed) { exit 1 } elseif ($script:rebootRequired) { exit 3010 } else { exit 0 }`
     ].join('\r\n')
-    await fs.writeFile(scriptPath, wrapped, 'utf8')
+    await fs.writeFile(scriptPath, `\uFEFF${wrapped}`, 'utf8')
 
     try {
       const elevated = await this.isAdmin()
@@ -459,7 +485,8 @@ if ($LASTEXITCODE -ne 0) {
         }
       } else {
         // -Verb RunAs cannot capture output directly; the transcript log covers that.
-        const launcher = `$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','${scriptPath}'; exit $p.ExitCode`
+        const command = Buffer.from(`& ${psLiteral(scriptPath)}; exit $LASTEXITCODE`, 'utf16le').toString('base64')
+        const launcher = `$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','${command}'; exit $p.ExitCode`
         try {
           await execFileAsync('powershell.exe', ['-NoProfile', '-Command', launcher], { windowsHide: true, timeout: 300_000 })
           exitCode = 0
@@ -476,7 +503,9 @@ if ($LASTEXITCODE -ne 0) {
       const log = await fs.readFile(logPath, 'utf8').catch(() => '')
       const detail = summarizeTranscript(log)
       if (exitCode === 0) return { ok: true, detail }
-      return { ok: false, error: `Operation failed (exit ${exitCode})`, detail }
+      if (exitCode === 3010) return { ok: true, rebootRequired: true, detail }
+      const reason = detail.match(/^RESULT: (.+)$/m)?.[1]
+      return { ok: false, error: reason ?? `Operation failed (exit ${exitCode})`, detail }
     } finally {
       void fs.rm(scriptPath, { force: true }).catch(() => undefined)
       void fs.rm(logPath, { force: true }).catch(() => undefined)
@@ -492,7 +521,7 @@ if ($LASTEXITCODE -ne 0) {
     const copyBlock = spec.copyToBaseDir
       ? `
 # --- Copy package to the driver folder (never overwrite user settings) ---
-$base = '${this.getBaseDir()}'
+$base = ${psLiteral(this.getBaseDir())}
 New-Item -ItemType Directory -Force -Path $base | Out-Null
 $preserve = @(${spec.preserveFiles.map((f) => `'${f}'`).join(',')})
 foreach ($f in Get-ChildItem -File $pkg) {
@@ -515,65 +544,103 @@ Write-Output "VDDPATH registry value set to $base"
     const installFlags = spec.maxInstances === 1 ? '--no-duplicates --remove-duplicates' : '--no-duplicates'
 
     return `
-$pkg = '${packageDir}'
+$pkg = ${psLiteral(packageDir)}
 $inf = Join-Path $pkg '${spec.infName}'
 $bin = Join-Path $pkg '${spec.signedBinary}'
-$nefcon = '${nefconPath}'
+$nefcon = ${psLiteral(nefconPath)}
 $target = ${instances}
 
-Write-Output "== ${spec.title} install =="
-${copyBlock}
-# --- Trust the package signer so the driver installs silently ---
-$sig = Get-AuthenticodeSignature $bin
-if ($sig.SignerCertificate) {
-  Write-Output ("Trusting signer: " + $sig.SignerCertificate.Subject)
-  foreach ($storeName in @('TrustedPublisher','Root')) {
-    $store = New-Object System.Security.Cryptography.X509Certificates.X509Store($storeName, 'LocalMachine')
-    $store.Open('ReadWrite')
-    $store.Add($sig.SignerCertificate)
-    $store.Close()
-  }
-} else {
-  Write-Output "WARNING: package is unsigned"
+function Stop-DriverInstall([string] $message) {
+  Write-Output "RESULT: $message"
+  Stop-Transcript | Out-Null
+  exit 1
 }
+
+function Get-InstalledDriverDevices {
+  Get-PnpDevice -PresentOnly -Class '${spec.className}' -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' }
+}
+
+function Get-BoundDriverVersion($device) {
+  (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_DriverVersion' -ErrorAction SilentlyContinue).Data -as [version]
+}
+
+Write-Output "== ${spec.title} install =="
+$versionLine = Select-String -LiteralPath $inf -Pattern '^\\s*DriverVer\\s*=\\s*[^,]+,\\s*([0-9.]+)' | Select-Object -First 1
+$expectedVersion = if ($versionLine) { $versionLine.Matches[0].Groups[1].Value -as [version] }
+if (!$expectedVersion) { Stop-DriverInstall 'The package INF does not specify a driver version.' }
+foreach ($device in Get-InstalledDriverDevices) {
+  $boundVersion = Get-BoundDriverVersion $device
+  if ($boundVersion -gt $expectedVersion) {
+    Stop-DriverInstall "Windows is already using version $boundVersion, newer than the selected package $expectedVersion."
+  }
+}
+
+# --- Require valid Windows signatures before changing settings or devices ---
+$catalog = Join-Path $pkg '${spec.catalogName}'
+foreach ($file in @($bin, $catalog)) {
+  $sig = Get-AuthenticodeSignature -LiteralPath $file -ErrorAction SilentlyContinue
+  if ($sig.Status -ne 'Valid') {
+    Stop-DriverInstall "Windows could not verify the signature of $(Split-Path -Leaf $file) ($($sig.Status))."
+  }
+  Write-Output ("Verified signer: " + $sig.SignerCertificate.Subject)
+}
+${copyBlock}
 
 # --- Create the device node and install the driver via nefcon ---
 Write-Output "Installing driver via nefcon (devcon-compatible install)"
 & $nefcon install "$inf" '${spec.hardwareId}' ${installFlags} 2>&1 | ForEach-Object { Write-Output $_ }
 $rc = $LASTEXITCODE
 if ($rc -eq 3010) {
-  Write-Output "NOTE: Windows reports a reboot is required to finish the install"
+  $script:rebootRequired = $true
 } elseif ($rc -ne 0) {
-  Write-Output "nefcon install failed with exit code $rc"
+  Write-Output "RESULT: Driver installation failed (nefcon exit $rc)."
   $script:failed = $true
 }
 
 # --- Create any additional device nodes up to the target count ---
-$existing = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' })
+$existing = @(Get-InstalledDriverDevices)
 Write-Output ("Existing device nodes: " + $existing.Count + ", target: " + $target)
 $toCreate = $target - $existing.Count
-if (-not $script:failed -and $toCreate -gt 0) {
+if (-not $script:failed -and -not $script:rebootRequired -and $existing.Count -gt 0 -and $toCreate -gt 0) {
   for ($i = 0; $i -lt $toCreate; $i++) {
     & $nefcon --create-device-node --hardware-id '${spec.hardwareId}' --class-name '${spec.className}' --class-guid '${spec.classGuid}' 2>&1 | ForEach-Object { Write-Output $_ }
     if ($LASTEXITCODE -ne 0) {
-      Write-Output "Device node creation failed with exit code $LASTEXITCODE"
+      Write-Output "RESULT: Device node creation failed (nefcon exit $LASTEXITCODE)."
       $script:failed = $true
       break
     }
     Write-Output ("Device node " + ($existing.Count + $i + 1) + " created")
   }
   # Bind the staged driver to the freshly created nodes.
-  & $nefcon --install-driver --inf-path "$inf" 2>&1 | ForEach-Object { Write-Output $_ }
+  if (-not $script:failed) {
+    & $nefcon --install-driver --inf-path "$inf" 2>&1 | ForEach-Object { Write-Output $_ }
+    $rc = $LASTEXITCODE
+    if ($rc -eq 3010) {
+      $script:rebootRequired = $true
+    } elseif ($rc -ne 0) {
+      Write-Output "RESULT: Driver binding failed (nefcon exit $rc)."
+      $script:failed = $true
+    }
+  }
 }
 
 # --- Verify ---
-Start-Sleep -Seconds 2
-$dev = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -match '${spec.hardwareIdPattern}' })
-if ($dev.Count -gt 0) {
-  Write-Output ("RESULT: " + $dev.Count + " device(s) present, status " + (($dev | ForEach-Object { $_.Status }) -join ', '))
-} else {
-  Write-Output "RESULT: device not found after install"
-  $script:failed = $true
+if (-not $script:failed -and -not $script:rebootRequired) {
+  $deadline = [DateTime]::UtcNow.AddSeconds(10)
+  do {
+    $dev = @(Get-InstalledDriverDevices)
+    $ready = @($dev | Where-Object { $_.Status -eq 'OK' -and (Get-BoundDriverVersion $_) -eq $expectedVersion })
+    if ($ready.Count -ge $target -and $ready.Count -eq $dev.Count) { break }
+    Start-Sleep -Milliseconds 500
+  } while ([DateTime]::UtcNow -lt $deadline)
+
+  if ($ready.Count -ge $target -and $ready.Count -eq $dev.Count) {
+    Write-Output "RESULT: Windows started $($ready.Count) device(s) on version $expectedVersion."
+  } else {
+    Write-Output "RESULT: Windows started $($ready.Count) of $($dev.Count) detected device(s) on version $expectedVersion, with $target requested. Check Device Manager for the device status."
+    $dev | Select-Object InstanceId, Status, ConfigManagerErrorCode | Format-Table -AutoSize | Out-String | Write-Output
+    $script:failed = $true
+  }
 }
 `
   }
@@ -581,7 +648,7 @@ if ($dev.Count -gt 0) {
   private buildUninstallScript(driver: ManagedDriverId, nefconPath: string): string {
     const spec = DRIVERS[driver]
     return `
-$nefcon = '${nefconPath}'
+$nefcon = ${psLiteral(nefconPath)}
 Write-Output "== ${spec.title} uninstall =="
 
 # --- Remove the device node(s) and driver via nefcon ---
@@ -640,7 +707,7 @@ if (-not $devices) {
   private buildSetInstancesScript(driver: ManagedDriverId, target: number, nefconPath: string): string {
     const spec = DRIVERS[driver]
     return `
-$nefcon = '${nefconPath}'
+$nefcon = ${psLiteral(nefconPath)}
 $target = ${target}
 Write-Output "== ${spec.title}: set instance count to $target =="
 
@@ -694,11 +761,12 @@ if (-not $oem) {
   }
 }
 
-function pathExists(path: string): Promise<boolean> {
-  return fs.access(path).then(
-    () => true,
-    () => false
-  )
+async function fileSha256(path: string): Promise<string> {
+  return createHash('sha256').update(await fs.readFile(path)).digest('hex')
+}
+
+function psLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
 }
 
 function clampInstances(value: number, spec: DriverSpec): number {

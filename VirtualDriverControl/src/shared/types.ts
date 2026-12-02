@@ -322,6 +322,7 @@ export interface InstallProgress {
 
 export interface LifecycleResult {
   ok: boolean
+  rebootRequired?: boolean
   /** Tail of the elevated operation's log. */
   detail?: string
   error?: string

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { InstallProgress, LifecycleResult, ManagedDeviceState, ManagedDriverId, ReleaseInfo } from '@shared/types'
+import { useAudio } from './audio'
 import { useDriver } from './driver'
 import { useSettings } from './settings'
 import { useUi } from './ui'
@@ -56,7 +57,6 @@ export const useInstaller = create<InstallerState>((set, get) => {
       await useSettings.getState().load()
     } else {
       // Audio endpoints appear/disappear with the device nodes.
-      const { useAudio } = await import('./audio')
       void useAudio.getState().refreshEndpoints()
       void useAudio.getState().refreshWebDevices()
     }
@@ -75,7 +75,8 @@ export const useInstaller = create<InstallerState>((set, get) => {
     set({ working: { driver, op }, progress: null })
     try {
       const result = await action()
-      if (result.ok) toast('success', successTitle, successMessage)
+      if (result.rebootRequired) toast('info', 'Restart required', 'Restart Windows to finish installing the driver.')
+      else if (result.ok) toast('success', successTitle, successMessage)
       else toast('error', failTitle, result.error ?? result.detail)
     } finally {
       set({ working: null, progress: null })
