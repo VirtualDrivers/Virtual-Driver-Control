@@ -45,9 +45,10 @@ export class DriverService {
     const dllPresent = dll !== null
     const dllDate = dll?.mtime.toISOString().slice(0, 10)
 
-    let level: DriverStatus['level'] = 'unknown'
+    let level: DriverStatus['level']
     if (pipeConnected) level = 'online'
-    else if (device.present || dllPresent) level = 'installed-offline'
+    else if (device.present) level = 'installed-offline'
+    else if (dllPresent) level = 'files-only'
     else level = 'not-installed'
 
     return {

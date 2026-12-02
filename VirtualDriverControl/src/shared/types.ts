@@ -142,7 +142,8 @@ export interface DriverLiveSettings {
 
 export type DriverStatusLevel =
   | 'online' // pipe answers PING
-  | 'installed-offline' // device or DLL present, pipe not answering
+  | 'installed-offline' // device present, pipe not answering
+  | 'files-only' // driver DLL present without a device
   | 'not-installed'
   | 'unknown'
 
