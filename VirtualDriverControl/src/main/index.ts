@@ -4,6 +4,7 @@ import { writeFileSync } from 'fs'
 import os from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
+import type { DriverStatusLevel } from '@shared/types'
 import { registerIpc } from './ipc'
 import { AudioService } from './services/audio-service'
 import { DisplayService } from './services/display-service'
@@ -20,17 +21,18 @@ const execFileAsync = promisify(execFile)
 const RESOURCES_DIR = join(__dirname, '../../resources')
 
 // Taskbar/window icon mirrors driver health: normal when the pipe answers,
-// yellow when installed but not responding, red when not installed.
-const STATUS_ICONS: Record<string, string> = {
+// yellow when the device or driver files are present, red when missing.
+const STATUS_ICONS: Record<DriverStatusLevel, string> = {
   online: join(RESOURCES_DIR, 'VirtualDisplayDriver.ico'),
   'installed-offline': join(RESOURCES_DIR, 'VDD_Yellow.ico'),
+  'files-only': join(RESOURCES_DIR, 'VDD_Yellow.ico'),
   'not-installed': join(RESOURCES_DIR, 'VDD_Red.ico'),
   unknown: join(RESOURCES_DIR, 'VDD_Red.ico')
 }
 
 let currentIconLevel = ''
 
-function updateStatusIcon(level: string): void {
+function updateStatusIcon(level: DriverStatusLevel): void {
   if (!mainWindow || mainWindow.isDestroyed() || level === currentIconLevel) return
   const icon = nativeImage.createFromPath(STATUS_ICONS[level] ?? STATUS_ICONS.unknown)
   mainWindow.setIcon(icon)

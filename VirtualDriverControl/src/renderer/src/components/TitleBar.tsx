@@ -1,13 +1,15 @@
 import { Loader2, Minus, Square, X, Copy, ShieldAlert } from 'lucide-react'
+import type { DriverStatusLevel } from '@shared/types'
 import { useDriver } from '@renderer/stores/driver'
 import { useUi } from '@renderer/stores/ui'
 import logoOk from '../assets/logo-ok.png'
 import logoWarn from '../assets/logo-warn.png'
 import logoErr from '../assets/logo-err.png'
 
-const LEVEL_META: Record<string, { className: string; label: string; logo: string }> = {
+const LEVEL_META: Record<DriverStatusLevel, { className: string; label: string; logo: string }> = {
   online: { className: 'online', label: 'Driver online', logo: logoOk },
   'installed-offline': { className: 'offline', label: 'Installed, not responding', logo: logoWarn },
+  'files-only': { className: 'offline', label: 'Driver files present, no device', logo: logoWarn },
   'not-installed': { className: 'missing', label: 'Driver not installed', logo: logoErr },
   unknown: { className: 'unknown', label: 'Checking driver…', logo: logoErr }
 }

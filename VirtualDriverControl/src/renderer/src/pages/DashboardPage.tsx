@@ -13,7 +13,7 @@ import {
   Sun
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { PipeToggleCommand } from '@shared/types'
+import type { DriverStatusLevel, PipeToggleCommand } from '@shared/types'
 import { Card, Toggle } from '@renderer/components/ui'
 import { DisplayCanvas, useDisplayLayout } from '@renderer/components/ArrangementMap'
 import { DriverLifecycle } from '@renderer/components/DriverLifecycle'
@@ -44,9 +44,10 @@ const QUICK_TOGGLES: QuickToggleDef[] = [
   { command: 'LOG_DEBUG', label: 'Debug logging', sub: 'Verbose troubleshooting logs', icon: Bug, get: (s) => s.logging.debugLogging }
 ]
 
-const LEVEL_LABEL: Record<string, string> = {
+const LEVEL_LABEL: Record<DriverStatusLevel, string> = {
   online: 'Online',
   'installed-offline': 'Not responding',
+  'files-only': 'No device',
   'not-installed': 'Not installed',
   unknown: 'Checking…'
 }
