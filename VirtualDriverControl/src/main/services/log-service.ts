@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events'
 import { promises as fs } from 'fs'
-import { existsSync } from 'fs'
+import { StringDecoder } from 'string_decoder'
 import { join } from 'path'
 import type { LogEvent, LogSeverity, PipeResult } from '@shared/types'
 import type { PipeClient } from './pipe-client'
@@ -18,9 +18,11 @@ export class LogService extends EventEmitter {
   private buffer: LogEvent[] = []
   private nextId = 1
   private timer: NodeJS.Timeout | null = null
+  private polling = false
   private currentFile: string | null = null
   private offset = 0
   private pendingPartial = ''
+  private decoder = new StringDecoder('utf8')
 
   constructor(
     private readonly pipe: PipeClient,
@@ -62,25 +64,30 @@ export class LogService extends EventEmitter {
   }
 
   private async pollFile(): Promise<void> {
+    if (this.polling) return
+    this.polling = true
     try {
       const file = this.todaysFile()
-      if (!existsSync(file)) {
-        if (this.currentFile === file) return
+      const stat = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (!stat) {
         this.currentFile = null
         return
       }
-
-      const stat = await fs.stat(file)
       if (file !== this.currentFile) {
         // New day or first poll: tail the end of the file rather than re-emitting history.
         this.currentFile = file
         this.offset = Math.max(0, stat.size - INITIAL_TAIL_BYTES)
         this.pendingPartial = ''
+        this.decoder = new StringDecoder('utf8')
       }
       if (stat.size < this.offset) {
         // File truncated/rotated.
         this.offset = 0
         this.pendingPartial = ''
+        this.decoder = new StringDecoder('utf8')
       }
       if (stat.size === this.offset) return
 
@@ -90,7 +97,7 @@ export class LogService extends EventEmitter {
         const chunk = Buffer.alloc(Math.min(length, 1024 * 1024))
         const { bytesRead } = await handle.read(chunk, 0, chunk.length, this.offset)
         this.offset += bytesRead
-        const text = this.pendingPartial + chunk.subarray(0, bytesRead).toString('utf8')
+        const text = this.pendingPartial + this.decoder.write(chunk.subarray(0, bytesRead))
         const lines = text.split(/\r?\n/)
         this.pendingPartial = lines.pop() ?? ''
         const events = lines
@@ -103,6 +110,8 @@ export class LogService extends EventEmitter {
       }
     } catch {
       // Logs folder unreadable - silent, retry next poll.
+    } finally {
+      this.polling = false
     }
   }
 
