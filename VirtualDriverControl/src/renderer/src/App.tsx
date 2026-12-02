@@ -1,33 +1,26 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { SaveBar } from './components/SaveBar'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
-import { AudioPage } from './pages/AudioPage'
-import { ConsolePage } from './pages/ConsolePage'
-import { ColorPage } from './pages/ColorPage'
 import { DashboardPage } from './pages/DashboardPage'
-import { DisplaysPage } from './pages/DisplaysPage'
-import { EdidPage } from './pages/EdidPage'
-import { GpuPage } from './pages/GpuPage'
-import { SettingsPage } from './pages/SettingsPage'
 import { useAudio } from './stores/audio'
 import { useDriver } from './stores/driver'
 import { useLogs } from './stores/logs'
 import { useSettings } from './stores/settings'
 import { useUi, type PageId } from './stores/ui'
 
-const PAGES: Record<PageId, () => React.JSX.Element> = {
+const PAGES = {
   dashboard: DashboardPage,
-  displays: DisplaysPage,
-  color: ColorPage,
-  edid: EdidPage,
-  gpu: GpuPage,
-  audio: AudioPage,
-  console: ConsolePage,
-  settings: SettingsPage
-}
+  displays: lazy(() => import('./pages/DisplaysPage').then(({ DisplaysPage }) => ({ default: DisplaysPage }))),
+  color: lazy(() => import('./pages/ColorPage').then(({ ColorPage }) => ({ default: ColorPage }))),
+  edid: lazy(() => import('./pages/EdidPage').then(({ EdidPage }) => ({ default: EdidPage }))),
+  gpu: lazy(() => import('./pages/GpuPage').then(({ GpuPage }) => ({ default: GpuPage }))),
+  audio: lazy(() => import('./pages/AudioPage').then(({ AudioPage }) => ({ default: AudioPage }))),
+  console: lazy(() => import('./pages/ConsolePage').then(({ ConsolePage }) => ({ default: ConsolePage }))),
+  settings: lazy(() => import('./pages/SettingsPage').then(({ SettingsPage }) => ({ default: SettingsPage })))
+} satisfies Record<PageId, React.ComponentType>
 
 export default function App(): React.JSX.Element {
   const page = useUi((s) => s.page)
@@ -61,7 +54,9 @@ export default function App(): React.JSX.Element {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: [0.2, 0.9, 0.25, 1] }}
           >
-            <Page />
+            <Suspense fallback={null}>
+              <Page />
+            </Suspense>
           </motion.div>
         </AnimatePresence>
         <SaveBar />

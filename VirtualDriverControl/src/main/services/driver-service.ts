@@ -1,5 +1,5 @@
 import { execFile } from 'child_process'
-import { existsSync, statSync } from 'fs'
+import { promises as fs } from 'fs'
 import os from 'os'
 import { promisify } from 'util'
 import { app } from 'electron'
@@ -28,6 +28,7 @@ async function powershell(script: string, timeoutMs = 10_000): Promise<string> {
 
 export class DriverService {
   private deviceCache: { value: DeviceInfo; at: number } | null = null
+  private deviceQuery: Promise<DeviceInfo> | null = null
   private adminCache: boolean | null = null
 
   constructor(
@@ -36,17 +37,13 @@ export class DriverService {
   ) {}
 
   async status(force = false): Promise<DriverStatus> {
-    const pipeConnected = await this.pipe.ping()
-    const device = await this.queryDevice(force)
-    const dllPresent = existsSync(DRIVER_DLL)
-    let dllDate: string | undefined
-    if (dllPresent) {
-      try {
-        dllDate = statSync(DRIVER_DLL).mtime.toISOString().slice(0, 10)
-      } catch {
-        // ignore
-      }
-    }
+    const [pipeConnected, device, dll] = await Promise.all([
+      this.pipe.ping(),
+      this.queryDevice(force),
+      fs.stat(DRIVER_DLL).catch(() => null)
+    ])
+    const dllPresent = dll !== null
+    const dllDate = dll?.mtime.toISOString().slice(0, 10)
 
     let level: DriverStatus['level'] = 'unknown'
     if (pipeConnected) level = 'online'
@@ -139,13 +136,23 @@ export class DriverService {
   }
 
   private async queryDevice(force: boolean): Promise<DeviceInfo> {
+    if (this.deviceQuery) return this.deviceQuery
     if (!force && this.deviceCache && Date.now() - this.deviceCache.at < DEVICE_CACHE_TTL_MS) {
       return this.deviceCache.value
     }
+    this.deviceQuery = this.loadDevice()
+    try {
+      return await this.deviceQuery
+    } finally {
+      this.deviceQuery = null
+    }
+  }
+
+  private async loadDevice(): Promise<DeviceInfo> {
     let value: DeviceInfo = { present: false }
     try {
       const out = await powershell(
-        `Get-CimInstance Win32_PnPEntity | Where-Object { ($_.DeviceID -like '*MttVDD*') -or ($_.Name -like '*Virtual Display Driver*') } | Select-Object Name, Status | ConvertTo-Json -Compress`
+        `Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'Display' AND Present = TRUE" | Where-Object { $_.HardwareID -contains 'Root\\MttVDD' } | Select-Object Name, Status | ConvertTo-Json -Compress`
       )
       if (out) {
         const parsed: unknown = JSON.parse(out)
