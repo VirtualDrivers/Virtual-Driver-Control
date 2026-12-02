@@ -9,7 +9,6 @@ export type LifecycleOp = 'install' | 'uninstall' | 'restart' | 'instances' | 't
 
 interface DriverLifecycleState {
   latest: ReleaseInfo | null
-  installedTag: string | null
   device: ManagedDeviceState | null
   checking: boolean
   checkError: string | null
@@ -35,7 +34,6 @@ interface InstallerState {
 
 const emptyState = (): DriverLifecycleState => ({
   latest: null,
-  installedTag: null,
   device: null,
   checking: false,
   checkError: null
@@ -50,8 +48,6 @@ export const useInstaller = create<InstallerState>((set, get) => {
 
   const refreshAfter = async (driver: ManagedDriverId): Promise<void> => {
     await get().refreshDevice(driver)
-    const installedTag = await window.vdd.installer.installedTag(driver).catch(() => null)
-    patchDriver(driver, { installedTag })
     if (driver === 'display') {
       await useDriver.getState().refreshStatus(true)
       await useSettings.getState().load()
@@ -95,10 +91,6 @@ export const useInstaller = create<InstallerState>((set, get) => {
       initialized = true
       window.vdd.events.onInstallProgress((progress) => set({ progress }))
       for (const driver of ['display', 'audio'] as ManagedDriverId[]) {
-        void window.vdd.installer
-          .installedTag(driver)
-          .then((installedTag) => patchDriver(driver, { installedTag }))
-          .catch(() => undefined)
         void get().refreshDevice(driver)
       }
       void get().refreshTestSigning()

@@ -296,6 +296,9 @@ export interface ManagedDeviceState {
   count: number
   /** PnP status of each device (OK, Error, ...). */
   statuses: string[]
+  /** Distinct driver versions currently bound to present devices. */
+  versions: string[]
+  releaseTag?: string
 }
 
 export interface ReleaseInfo {

@@ -60,7 +60,6 @@ const api = {
   },
   installer: {
     latestRelease: (driver: ManagedDriverId): Promise<ReleaseInfo> => ipcRenderer.invoke('installer:latest-release', driver),
-    installedTag: (driver: ManagedDriverId): Promise<string | null> => ipcRenderer.invoke('installer:installed-tag', driver),
     deviceState: (driver: ManagedDriverId): Promise<ManagedDeviceState> => ipcRenderer.invoke('installer:device-state', driver),
     install: (driver: ManagedDriverId, instances?: number): Promise<LifecycleResult> =>
       ipcRenderer.invoke('installer:install', driver, instances),

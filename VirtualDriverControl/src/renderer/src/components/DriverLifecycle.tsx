@@ -64,9 +64,11 @@ export function DriverLifecycle(props: { driver: ManagedDriverId }): React.JSX.E
     }
   }, [init, checkLatest, driver])
 
-  const { latest, installedTag, device, checking, checkError } = state
+  const { latest, device, checking, checkError } = state
+  const installedTag = device?.releaseTag
+  const boundVersions = device?.versions.join(', ')
   const installed = (device?.count ?? 0) > 0
-  const updateAvailable = installed && latest !== null && installedTag !== null && latest.tag !== installedTag
+  const updateAvailable = installed && latest !== null && installedTag !== undefined && latest.tag !== installedTag
   const busy = working !== null
   const busyHere = working?.driver === driver
   const deviceCount = device?.count ?? 0
@@ -83,9 +85,8 @@ export function DriverLifecycle(props: { driver: ManagedDriverId }): React.JSX.E
   const installedDetail = (): string => {
     if (!installed) return 'No device on this system'
     const statuses = device?.statuses.join(', ') ?? ''
-    if (driver === 'display') {
-      return displayStatus?.dllDate ? `MttVDD.dll · ${displayStatus.dllDate}` : `device status ${statuses}`
-    }
+    if (installedTag && boundVersions) return `Windows driver version ${boundVersions}`
+    if (driver === 'display') return displayStatus?.dllDate ? `MttVDD.dll · ${displayStatus.dllDate}` : `device status ${statuses}`
     return `${deviceCount} device${deviceCount === 1 ? '' : 's'} · status ${statuses}`
   }
 
@@ -106,7 +107,7 @@ export function DriverLifecycle(props: { driver: ManagedDriverId }): React.JSX.E
             <PackageCheck size={11} /> Installed
           </span>
           <span className="stat-value" style={{ color: installed ? 'var(--success)' : 'var(--danger)' }}>
-            {installed ? installedTag ?? 'Installed' : 'Not installed'}
+            {installed ? installedTag ?? (boundVersions || 'Installed') : 'Not installed'}
           </span>
           <span className="stat-sub">{installedDetail()}</span>
         </div>

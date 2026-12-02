@@ -115,10 +115,6 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
     assertDriverId(driverId)
     return installer.latestRelease(driverId)
   })
-  ipcMain.handle('installer:installed-tag', (_e, driverId: unknown) => {
-    assertDriverId(driverId)
-    return installer.installedReleaseTag(driverId)
-  })
   ipcMain.handle('installer:device-state', (_e, driverId: unknown) => {
     assertDriverId(driverId)
     return installer.deviceState(driverId)
