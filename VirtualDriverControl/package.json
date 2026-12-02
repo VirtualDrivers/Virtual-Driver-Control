@@ -50,21 +50,25 @@
       "requestExecutionLevel": "admin"
     }
   },
+  "overrides": {
+    "minimatch@>=7 <11.0.10": "11.0.10",
+    "tar@<8.0.5": "8.0.5"
+  },
   "devDependencies": {
     "@types/node": "^25.9.3",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.2.0",
-    "electron": "^42.4.0",
-    "electron-builder": "^26.15.2",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
-    "fast-xml-parser": "^5.8.0",
+    "fast-xml-parser": "^5.12.1",
     "lucide-react": "^1.17.0",
     "motion": "^12.40.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "typescript": "^6.0.3",
-    "vite": "^7.3.5",
+    "vite": "^7.3.8",
     "zustand": "^5.0.14"
   }
 }
