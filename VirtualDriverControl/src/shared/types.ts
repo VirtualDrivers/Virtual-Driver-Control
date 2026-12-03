@@ -6,6 +6,8 @@
 // vdd_settings.xml model
 // ---------------------------------------------------------------------------
 
+export const MAX_STATIC_DESKTOP_REENCODE_COUNT = 0x7fffffff
+
 export type ColourFormat = 'RGB' | 'YCbCr444' | 'YCbCr422' | 'YCbCr420'
 
 export interface ResolutionEntry {
@@ -39,8 +41,14 @@ export interface VddSettings {
   }
   edid: {
     customEdid: boolean
+    customDisplayId: boolean
     preventSpoof: boolean
     edidCeaOverride: boolean
+  }
+  iddCx: {
+    d3d12SwapChain: boolean
+    virtualI2c: boolean
+    staticDesktopReencodeFrameCount: number
   }
   edidIntegration: {
     enabled: boolean
@@ -129,6 +137,13 @@ export interface PipeResult {
   lines: string[]
   durationMs: number
   error?: string
+}
+
+export interface DriverIddCxFeatures {
+  d3d12: boolean
+  displayId: boolean
+  atomicI2c: boolean | null
+  staticDesktopReencode: boolean
 }
 
 export interface DriverLiveSettings {

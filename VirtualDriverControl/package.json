@@ -1,6 +1,6 @@
 {
   "name": "virtual-driver-control",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Modern control panel for the Virtual Display Driver (MttVDD)",
   "main": "./out/main/index.js",
   "author": "Virtual Driver Control",

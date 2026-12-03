@@ -5,6 +5,7 @@ import type {
   BackupInfo,
   BaseDirResult,
   DisplayLayoutInfo,
+  DriverIddCxFeatures,
   DriverLiveSettings,
   DriverStatus,
   GpuInfo,
@@ -42,7 +43,9 @@ const api = {
     setGpu: (name: string): Promise<PipeResult> => ipcRenderer.invoke('pipe:set-gpu', name),
     query: (command: string): Promise<PipeResult> => ipcRenderer.invoke('pipe:query', command),
     sendRaw: (command: string): Promise<PipeResult> => ipcRenderer.invoke('pipe:send-raw', command),
-    getDriverSettings: (): Promise<DriverLiveSettings | null> => ipcRenderer.invoke('pipe:get-driver-settings')
+    getDriverSettings: (): Promise<DriverLiveSettings | null> => ipcRenderer.invoke('pipe:get-driver-settings'),
+    getIddCxFeatures: (): Promise<DriverIddCxFeatures | null> => ipcRenderer.invoke('pipe:get-iddcx-features'),
+    setReencodeCount: (count: number): Promise<PipeResult> => ipcRenderer.invoke('pipe:set-reencode-count', count)
   },
   settings: {
     load: (): Promise<SettingsLoadResult> => ipcRenderer.invoke('settings:load'),
@@ -51,6 +54,7 @@ const api = {
     raw: (): Promise<string | null> => ipcRenderer.invoke('settings:raw'),
     backups: (): Promise<BackupInfo[]> => ipcRenderer.invoke('settings:backups'),
     restore: (fileName: string): Promise<SaveResult> => ipcRenderer.invoke('settings:restore', fileName),
+    importDisplayId: (): Promise<SaveResult | null> => ipcRenderer.invoke('settings:import-display-id'),
     saveMonitorProfile: (xml: string, edidBytes?: Uint8Array): Promise<SaveResult> =>
       ipcRenderer.invoke('settings:save-monitor-profile', xml, edidBytes)
   },

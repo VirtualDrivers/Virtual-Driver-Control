@@ -178,6 +178,10 @@ export const useDriver = create<DriverState>((set, get) => ({
     const settings = useSettings.getState()
     const toast = useUi.getState().toast
     const count = settings.draft.monitors.count
+    const requiresDeviceRestart = settings.draft.edid.customDisplayId !== settings.saved.edid.customDisplayId ||
+      settings.draft.iddCx.d3d12SwapChain !== settings.saved.iddCx.d3d12SwapChain ||
+      settings.draft.iddCx.virtualI2c !== settings.saved.iddCx.virtualI2c ||
+      settings.draft.iddCx.staticDesktopReencodeFrameCount !== settings.saved.iddCx.staticDesktopReencodeFrameCount
 
     const saved = await settings.save()
     if (!saved) return
@@ -190,6 +194,16 @@ export const useDriver = create<DriverState>((set, get) => ({
 
     set({ busy: 'Reloading driver with new configuration…' })
     try {
+      if (requiresDeviceRestart) {
+        const result = await window.vdd.installer.restartDevice('display')
+        if (result.ok) {
+          if (result.rebootRequired) toast('info', 'Configuration saved', 'Restart Windows to finish applying the changes.')
+          else toast('success', 'Configuration applied', 'Display driver restarted.')
+        } else {
+          toast('error', 'Display driver restart failed', result.error)
+        }
+        return
+      }
       const result = await window.vdd.pipe.setDisplayCount(count)
       if (result.ok) {
         toast('success', 'Configuration applied', `Driver reloaded in ${(result.durationMs / 1000).toFixed(1)}s`)

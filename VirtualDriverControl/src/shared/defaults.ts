@@ -29,8 +29,14 @@ export const DEFAULT_VDD_SETTINGS: VddSettings = {
   },
   edid: {
     customEdid: false,
+    customDisplayId: false,
     preventSpoof: false,
     edidCeaOverride: false
+  },
+  iddCx: {
+    d3d12SwapChain: true,
+    virtualI2c: false,
+    staticDesktopReencodeFrameCount: 0
   },
   edidIntegration: {
     enabled: false,

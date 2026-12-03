@@ -1,11 +1,21 @@
 import { XMLParser } from 'fast-xml-parser'
+import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { DEFAULT_VDD_SETTINGS } from '@shared/defaults'
-import type { BackupInfo, ResolutionEntry, SaveResult, SettingsLoadResult, VddSettings } from '@shared/types'
+import {
+  MAX_STATIC_DESKTOP_REENCODE_COUNT,
+  type BackupInfo,
+  type ResolutionEntry,
+  type SaveResult,
+  type SettingsLoadResult,
+  type VddSettings
+} from '@shared/types'
 
 const MAX_BACKUPS = 20
+const MAX_DISPLAY_ID_BYTES = 64 * 1024
+const EDID_HEADER = Buffer.from([0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00])
 
 type Raw = Record<string, unknown>
 
@@ -157,6 +167,44 @@ export class SettingsService {
     }
   }
 
+  async importDisplayId(source: string): Promise<SaveResult> {
+    const folder = this.getBaseDir()
+    const target = join(folder, 'user_displayid.bin')
+    const temp = join(folder, `user_displayid.${randomUUID()}.tmp`)
+    try {
+      const file = await fs.open(source, 'r')
+      const buffer = Buffer.alloc(MAX_DISPLAY_ID_BYTES + 1)
+      let bytesRead: number
+      try {
+        const stat = await file.stat()
+        if (!stat.isFile() || stat.size < 5 || stat.size > MAX_DISPLAY_ID_BYTES) {
+          return { ok: false, error: 'Select a standalone DisplayID descriptor between 5 bytes and 64 KiB.' }
+        }
+        ({ bytesRead } = await file.read(buffer, 0, buffer.length, 0))
+        if (bytesRead !== stat.size) return { ok: false, error: 'The descriptor changed or could not be read completely.' }
+      } finally {
+        await file.close()
+      }
+      if (bytesRead >= EDID_HEADER.length && buffer.subarray(0, EDID_HEADER.length).equals(EDID_HEADER)) {
+        return { ok: false, error: 'This file contains an EDID header. Select a standalone DisplayID descriptor.' }
+      }
+      await fs.mkdir(folder, { recursive: true })
+      await fs.writeFile(temp, buffer.subarray(0, bytesRead), { flag: 'wx' })
+      let backupCreated: string | undefined
+      if (existsSync(target)) {
+        await fs.mkdir(this.backupsDir, { recursive: true })
+        backupCreated = 'user_displayid.previous.bin'
+        await fs.copyFile(target, join(this.backupsDir, backupCreated))
+      }
+      await fs.rename(temp, target)
+      return { ok: true, backupCreated }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => undefined)
+    }
+  }
+
   private async backupCurrent(): Promise<string | undefined> {
     if (!existsSync(this.settingsPath)) return undefined
     mkdirSync(this.backupsDir, { recursive: true })
@@ -201,6 +249,7 @@ export class SettingsService {
     const colourNode = asRaw(doc.colour)
     const cursorNode = asRaw(doc.cursor)
     const edidNode = asRaw(doc.edid)
+    const iddCxNode = asRaw(doc.iddcx)
     const integrationNode = asRaw(doc.edid_integration)
     const hdrNode = asRaw(doc.hdr_advanced)
     const hdr10Node = asRaw(hdrNode.hdr10_static_metadata)
@@ -260,8 +309,16 @@ export class SettingsService {
       },
       edid: {
         customEdid: toBool(edidNode.CustomEdid, d.edid.customEdid),
+        customDisplayId: toBool(edidNode.CustomDisplayId, d.edid.customDisplayId),
         preventSpoof: toBool(edidNode.PreventSpoof, d.edid.preventSpoof),
         edidCeaOverride: toBool(edidNode.EdidCeaOverride, d.edid.edidCeaOverride)
+      },
+      iddCx: {
+        d3d12SwapChain: toBool(iddCxNode.D3D12SwapChain, d.iddCx.d3d12SwapChain),
+        virtualI2c: toBool(iddCxNode.VirtualI2c, d.iddCx.virtualI2c),
+        staticDesktopReencodeFrameCount: Math.min(MAX_STATIC_DESKTOP_REENCODE_COUNT, Math.max(0,
+          Math.trunc(toNum(iddCxNode.StaticDesktopReencodeFrameCount, d.iddCx.staticDesktopReencodeFrameCount))
+        ))
       },
       edidIntegration: {
         enabled: toBool(integrationNode.enabled, d.edidIntegration.enabled),
@@ -405,9 +462,16 @@ export class SettingsService {
     lines.push(`    <!-- === CUSTOM EDID CONFIGURATION === -->`)
     lines.push(`    <edid>`)
     lines.push(`        <CustomEdid>${b(s.edid.customEdid)}</CustomEdid>`)
+    lines.push(`        <CustomDisplayId>${b(s.edid.customDisplayId)}</CustomDisplayId>`)
     lines.push(`        <PreventSpoof>${b(s.edid.preventSpoof)}</PreventSpoof>`)
     lines.push(`        <EdidCeaOverride>${b(s.edid.edidCeaOverride)}</EdidCeaOverride>`)
     lines.push(`    </edid>`)
+    lines.push(``)
+    lines.push(`    <iddcx>`)
+    lines.push(`        <D3D12SwapChain>${b(s.iddCx.d3d12SwapChain)}</D3D12SwapChain>`)
+    lines.push(`        <VirtualI2c>${b(s.iddCx.virtualI2c)}</VirtualI2c>`)
+    lines.push(`        <StaticDesktopReencodeFrameCount>${s.iddCx.staticDesktopReencodeFrameCount}</StaticDesktopReencodeFrameCount>`)
+    lines.push(`    </iddcx>`)
     lines.push(``)
     lines.push(`    <!-- === EDID INTEGRATION SYSTEM === -->`)
     lines.push(`    <edid_integration>`)

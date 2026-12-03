@@ -5,7 +5,7 @@ import { createConnection, Socket } from 'net'
 import { join } from 'path'
 import { promisify } from 'util'
 import { app } from 'electron'
-import type { DriverLiveSettings, PipeResult, PipeToggleCommand } from '@shared/types'
+import type { DriverIddCxFeatures, DriverLiveSettings, PipeResult, PipeToggleCommand } from '@shared/types'
 
 const execFileAsync = promisify(execFile)
 
@@ -18,13 +18,15 @@ const PIPE_PATH = '\\\\.\\pipe\\MTTVirtualDisplayPipe'
  * Only a client with an overlapped read already pending in the kernel receives
  * the data - Node's net stack reads too late by design, .NET ReadAsync works.
  */
-const RESPONSE_COMMANDS = new Set(['GETSETTINGS', 'GETALLGPUS', 'GETASSIGNEDGPU', 'IDDCXVERSION'])
+const RESPONSE_COMMANDS = new Set([
+  'GETSETTINGS', 'GETALLGPUS', 'GETASSIGNEDGPU', 'IDDCXVERSION', 'GETIDDCXFEATURES', 'SETREENCODECOUNT'
+])
 
 /** Round-trip helper: arms an overlapped read before writing the command. */
 const HELPER_PS1 = `param([Parameter(Mandatory=$true)][string]$CommandB64, [int]$TimeoutMs = 10000)
 $ErrorActionPreference = 'Stop'
 $cmd = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($CommandB64))
-$pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'MTTVirtualDisplayPipe', [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
+$pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'MTTVirtualDisplayPipe', [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous, [System.Security.Principal.TokenImpersonationLevel]::Identification)
 try {
   try { $pipe.Connect(4000) } catch { exit 3 }
   $buf = New-Object byte[] 65536
@@ -133,6 +135,31 @@ export class PipeClient extends EventEmitter {
     const match = result.response.match(/SETTINGS\s+DEBUG=(true|false)\s+LOG=(true|false)/i)
     if (!match) return null
     return { debug: match[1].toLowerCase() === 'true', log: match[2].toLowerCase() === 'true' }
+  }
+
+  async getIddCxFeatures(): Promise<DriverIddCxFeatures | null> {
+    const result = await this.send('GETIDDCXFEATURES', { quiet: true })
+    const reply = result.response.match(/\bIDDCX_FEATURES (\d+)(?: I2C ([01]))?\b/)
+    if (!result.ok || !reply) return null
+    const features = Number(reply[1])
+    if (!Number.isInteger(features) || features > 0xffffffff) return null
+    return {
+      d3d12: (features & 1) !== 0,
+      displayId: (features & 2) !== 0,
+      staticDesktopReencode: (features & 4) !== 0,
+      atomicI2c: reply[2] === undefined ? null : reply[2] === '1'
+    }
+  }
+
+  async setReencodeCount(count: number): Promise<PipeResult> {
+    const result = await this.send(`SETREENCODECOUNT ${count}`)
+    if (!result.ok || result.response.includes('QUEUED REENCODECOUNT')) return result
+    const error = result.response.includes('REENCODECOUNT_ACCESS_DENIED')
+      ? 'Run Virtual Driver Control as administrator to apply a live count.'
+      : result.response.includes('IDDCX_REENCODE_UNAVAILABLE')
+        ? 'The running driver or Windows runtime does not support live reencode changes.'
+        : 'The driver did not acknowledge the reencode request.'
+    return { ...result, ok: false, error }
   }
 
   private isReloadCommand(command: string): boolean {
