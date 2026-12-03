@@ -23,7 +23,6 @@ const RESPONSE_COMMANDS = new Set(['GETSETTINGS', 'GETALLGPUS', 'GETASSIGNEDGPU'
 /** Round-trip helper: arms an overlapped read before writing the command. */
 const HELPER_PS1 = `param([Parameter(Mandatory=$true)][string]$CommandB64, [int]$TimeoutMs = 10000)
 $ErrorActionPreference = 'Stop'
-try { if (-not (Test-Path '\\\\.\\pipe\\MTTVirtualDisplayPipe')) { exit 2 } } catch { }
 $cmd = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($CommandB64))
 $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'MTTVirtualDisplayPipe', [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
 try {
@@ -68,6 +67,8 @@ const RELOAD_COMMANDS = new Set([
 const DEFAULT_TIMEOUT_MS = 10_000
 const RELOAD_TIMEOUT_MS = 45_000
 const CONNECT_TIMEOUT_MS = 4_000
+const CONNECT_RETRY_WINDOW_MS = 800
+const CONNECT_RETRY_DELAY_MS = 80
 /** Minimum spacing between reload-triggering commands (driver stability). */
 const RELOAD_COOLDOWN_MS = 3_000
 
@@ -168,7 +169,13 @@ export class PipeClient extends EventEmitter {
       const head = command.split(' ')[0].toUpperCase()
       const raw = RESPONSE_COMMANDS.has(head)
         ? await this.roundTripPs(command, timeoutMs)
-        : await this.roundTrip(command, timeoutMs)
+        : await this.roundTrip(command, timeoutMs).catch(async (error: NodeJS.ErrnoException) => {
+            // A PING is safe to repeat if Windows reports the disconnect before Node finishes its write.
+            if (head !== 'PING' || error.code !== 'EPIPE') throw error
+            const reply = await this.roundTripPs(command, timeoutMs)
+            if (reply.toString('utf8').trim() !== 'PONG') throw error
+            return reply
+          })
       const isUtf16Response = command.toUpperCase() === 'GETSETTINGS'
       const decoded = raw
         .toString(isUtf16Response ? 'utf16le' : 'utf8')
@@ -207,6 +214,8 @@ export class PipeClient extends EventEmitter {
       let settled = false
       let wrote = false
       let socket: Socket | null = null
+      let retryTimer: NodeJS.Timeout | undefined
+      const retryUntil = performance.now() + Math.min(timeoutMs, CONNECT_RETRY_WINDOW_MS)
 
       const overallTimer = setTimeout(() => {
         fail(new Error(`Pipe command timed out after ${Math.round(timeoutMs / 1000)}s`))
@@ -216,6 +225,7 @@ export class PipeClient extends EventEmitter {
         if (settled) return
         settled = true
         clearTimeout(overallTimer)
+        clearTimeout(retryTimer)
         socket?.destroy()
         resolve(Buffer.concat(chunks))
       }
@@ -224,38 +234,54 @@ export class PipeClient extends EventEmitter {
         if (settled) return
         settled = true
         clearTimeout(overallTimer)
+        clearTimeout(retryTimer)
         socket?.destroy()
+        const code = (error as NodeJS.ErrnoException).code
         const friendly =
-          (error as NodeJS.ErrnoException).code === 'ENOENT'
-            ? new Error('Driver pipe not available (driver not running)')
-            : error
+          code === 'ENOENT' || code === 'EBUSY' ? new Error('Could not connect to the driver pipe') : error
         reject(friendly)
       }
 
-      socket = createConnection(PIPE_PATH)
-      socket.setTimeout(CONNECT_TIMEOUT_MS, () => {
-        // Only treat as failure while still connecting; once data flows we rely on the overall timer.
-        if (chunks.length === 0 && socket && socket.connecting) {
-          fail(new Error('Timed out connecting to driver pipe'))
-        }
-      })
-
-      socket.on('connect', () => {
-        socket?.setTimeout(0)
-        socket?.write(Buffer.from(command, 'utf16le'), (err) => {
-          if (err) fail(err)
-          else wrote = true
+      const connect = (): void => {
+        const client = createConnection(PIPE_PATH)
+        socket = client
+        let connected = false
+        client.setTimeout(CONNECT_TIMEOUT_MS, () => {
+          if (client.connecting) fail(new Error('Timed out connecting to driver pipe'))
         })
-      })
-      socket.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
-      socket.on('end', succeed)
-      socket.on('close', succeed)
-      socket.on('error', (error) => {
-        // The driver disconnects as soon as it has read the command, which
-        // surfaces as EPIPE here. The command was delivered - that's success.
-        if (wrote && (error as NodeJS.ErrnoException).code === 'EPIPE') succeed()
-        else fail(error)
-      })
+        client.on('connect', () => {
+          connected = true
+          client.setTimeout(0)
+          client.write(Buffer.from(command, 'utf16le'), (error) => {
+            if (error) fail(error)
+            else wrote = true
+          })
+        })
+        client.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+        client.on('end', succeed)
+        client.on('close', () => {
+          if (connected) succeed()
+        })
+        client.on('error', (error: NodeJS.ErrnoException) => {
+          if (settled) return
+          if (
+            !connected &&
+            (error.code === 'ENOENT' || error.code === 'EBUSY') &&
+            performance.now() + CONNECT_RETRY_DELAY_MS < retryUntil
+          ) {
+            // The server closes and recreates its pipe between clients. Retry only before a write.
+            client.destroy()
+            retryTimer = setTimeout(connect, CONNECT_RETRY_DELAY_MS)
+          } else if (wrote && error.code === 'EPIPE') {
+            // The driver disconnects after reading the command, which can surface as EPIPE.
+            succeed()
+          } else {
+            fail(error)
+          }
+        })
+      }
+
+      connect()
     })
   }
 
@@ -287,7 +313,6 @@ export class PipeClient extends EventEmitter {
       return Buffer.from(stdout.trim(), 'base64')
     } catch (error) {
       const code = (error as { code?: number }).code
-      if (code === 2) throw new Error('Driver pipe not available (driver not running)')
       if (code === 3) throw new Error('Timed out connecting to driver pipe')
       if (code === 4) throw new Error(`Pipe command timed out after ${Math.round(timeoutMs / 1000)}s`)
       throw error instanceof Error ? error : new Error(String(error))
