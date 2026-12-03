@@ -1,10 +1,10 @@
 import { execFile } from 'child_process'
-import { app, BrowserWindow, desktopCapturer, nativeImage, nativeTheme, screen, session, shell } from 'electron'
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell, Tray } from 'electron'
 import { writeFileSync } from 'fs'
 import os from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
-import type { DriverStatusLevel } from '@shared/types'
+import type { DriverStatus, DriverStatusLevel, PageId, WindowPresentation } from '@shared/types'
 import { registerIpc } from './ipc'
 import { AudioService } from './services/audio-service'
 import { DisplayService } from './services/display-service'
@@ -14,6 +14,7 @@ import { LogService } from './services/log-service'
 import { PipeClient } from './services/pipe-client'
 import { PrefsService } from './services/prefs-service'
 import { SettingsService } from './services/settings-service'
+import { trayMenu } from './tray-menu'
 
 const HEARTBEAT_INTERVAL_MS = 5_000
 const execFileAsync = promisify(execFile)
@@ -33,10 +34,20 @@ const STATUS_ICONS: Record<DriverStatusLevel, string> = {
 let currentIconLevel = ''
 
 function updateStatusIcon(level: DriverStatusLevel): void {
-  if (!mainWindow || mainWindow.isDestroyed() || level === currentIconLevel) return
+  if (level === currentIconLevel) return
   const icon = nativeImage.createFromPath(STATUS_ICONS[level] ?? STATUS_ICONS.unknown)
-  mainWindow.setIcon(icon)
+  mainWindow?.setIcon(icon)
+  tray?.setImage(icon)
+  tray?.setToolTip(`Virtual Driver Control · ${STATUS_LABELS[level]}`)
   currentIconLevel = level
+}
+
+const STATUS_LABELS: Record<DriverStatusLevel, string> = {
+  online: 'Driver online',
+  'installed-offline': 'Driver not responding',
+  'files-only': 'Driver files present, no device',
+  'not-installed': 'Driver not installed',
+  unknown: 'Checking driver…'
 }
 
 // Mica needs Windows 11 22H2+; everywhere else we fall back to a solid Fluent base.
@@ -75,6 +86,14 @@ async function relaunchElevated(): Promise<boolean> {
 }
 
 let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+let menuOpening = false
+let trayBusy = false
+let trayResult = ''
+let unsavedSettings = false
+let selectedPage: PageId = 'dashboard'
+let latestStatus: DriverStatus | null = null
 let heartbeatBusy = false
 
 const prefs = new PrefsService()
@@ -96,7 +115,123 @@ function send(channel: string, payload: unknown): void {
   }
 }
 
-function createWindow(): void {
+function presentation(): WindowPresentation {
+  return { trayAvailable: tray !== null, trayOnly: tray !== null && prefs.get().trayOnly, page: selectedPage }
+}
+
+function openControl(page: PageId): void {
+  if (trayBusy) return
+  selectedPage = page
+  send('push:window-presentation', presentation())
+  if (!mainWindow) {
+    createWindow(true)
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function setTrayOnly(enabled: boolean): void {
+  if (!tray || trayBusy || presentation().trayOnly === enabled) return
+  prefs.set({ trayOnly: enabled })
+  if (!enabled) {
+    mainWindow?.setSkipTaskbar(false)
+    openControl('dashboard')
+    return
+  }
+  mainWindow?.hide()
+  mainWindow?.setSkipTaskbar(true)
+  send('push:window-presentation', presentation())
+  tray.displayBalloon({ title: 'Virtual Driver Control', content: 'Right-click the tray icon to open controls or bring back the full window.' })
+}
+
+async function runTrayAction(
+  pending: string,
+  success: string,
+  action: () => Promise<{ ok: boolean; error?: string; rebootRequired?: boolean }>
+): Promise<void> {
+  if (trayBusy || !presentation().trayOnly || unsavedSettings || mainWindow?.isVisible()) return
+  trayBusy = true
+  trayResult = pending
+  try {
+    const result = await action()
+    if (!result.ok) throw new Error(result.error || 'Try again once the driver is ready.')
+    trayResult = result.rebootRequired ? `${success} · Restart Windows to finish` : success
+    send('push:tray-config-changed', undefined)
+  } catch (error) {
+    trayResult = 'Action failed'
+    void dialog.showMessageBox({
+      type: 'error',
+      title: 'Virtual Driver Control',
+      message: 'Driver action failed',
+      detail: error instanceof Error ? error.message : String(error)
+    })
+  } finally {
+    trayBusy = false
+    void heartbeat()
+  }
+}
+
+async function openTrayMenu(): Promise<void> {
+  if (menuOpening || !tray) return
+  menuOpening = true
+  try {
+    const { trayOnly } = presentation()
+    const saved = trayOnly ? await settings.load() : undefined
+    const canRunAction = !trayBusy && !unsavedSettings && !mainWindow?.isVisible()
+    const menu = trayMenu({
+      trayOnly,
+      busy: trayBusy,
+      settings: saved?.settings,
+      canChangeDriver: canRunAction && !!saved?.settings && latestStatus?.pipeConnected === true,
+      canRestartDriver: canRunAction && latestStatus?.devicePresent === true,
+      status: STATUS_LABELS[latestStatus?.level ?? 'unknown'],
+      result: unsavedSettings ? 'Save or discard edits to use quick actions' : trayResult,
+      open: openControl,
+      setMode: setTrayOnly,
+      setCount: (count) => {
+        if (count === saved?.settings?.monitors.count) return
+        void runTrayAction('Changing display count…', `Virtual display count set to ${count}`, () => pipe.setDisplayCount(count))
+      },
+      toggle: (command, enabled, name) => {
+        void runTrayAction(`Applying ${name}…`, `${name} ${enabled ? 'enabled' : 'disabled'}`, () => pipe.setToggle(command, enabled))
+      },
+      restart: () => {
+        void runTrayAction('Restarting display driver…', 'Display driver restarted', () => installer.restartDevice('display'))
+      },
+      quit: () => app.quit()
+    })
+    tray?.popUpContextMenu(Menu.buildFromTemplate(menu))
+  } finally {
+    menuOpening = false
+  }
+}
+
+function registerTray(): void {
+  if (process.platform === 'win32') {
+    try {
+      const icon = nativeImage.createFromPath(STATUS_ICONS.unknown)
+      if (!icon.isEmpty()) {
+        tray = new Tray(icon)
+        tray.setToolTip('Virtual Driver Control')
+        tray.on('right-click', () => void openTrayMenu())
+      }
+    } catch {
+      tray?.destroy()
+      tray = null
+    }
+  }
+  ipcMain.handle('window:presentation', (event) => event.sender === mainWindow?.webContents ? presentation() : undefined)
+  ipcMain.handle('window:tray-only', (event, enabled: unknown) => {
+    if (event.sender === mainWindow?.webContents && typeof enabled === 'boolean') setTrayOnly(enabled)
+  })
+  ipcMain.on('window:unsaved-settings', (event, dirty: unknown) => {
+    if (event.sender === mainWindow?.webContents) unsavedSettings = dirty === true
+  })
+}
+
+function createWindow(showRequested = false): void {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize
   mainWindow = new BrowserWindow({
     width: Math.min(1320, width),
@@ -105,8 +240,9 @@ function createWindow(): void {
     minHeight: Math.min(640, height),
     frame: false,
     show: false,
+    skipTaskbar: presentation().trayOnly,
     ...(supportsMica ? { backgroundMaterial: 'mica' as const } : { backgroundColor: '#202020' }),
-    icon: join(RESOURCES_DIR, 'VirtualDisplayDriver.ico'),
+    icon: STATUS_ICONS[latestStatus?.level ?? 'online'],
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -121,7 +257,13 @@ function createWindow(): void {
     // Re-assert the material - it can fail to apply on frameless windows
     // when only passed through the constructor.
     if (supportsMica) mainWindow?.setBackgroundMaterial('mica')
-    mainWindow?.show()
+    if (showRequested || !presentation().trayOnly) mainWindow?.show()
+  })
+  mainWindow.on('close', (event) => {
+    if (!quitting && presentation().trayOnly) {
+      event.preventDefault()
+      mainWindow?.hide()
+    }
   })
   mainWindow.on('maximize', () => send('push:maximized', true))
   mainWindow.on('unmaximize', () => send('push:maximized', false))
@@ -148,6 +290,7 @@ async function heartbeat(): Promise<void> {
   heartbeatBusy = true
   try {
     const status = await driver.status()
+    latestStatus = status
     updateStatusIcon(status.level)
     send('push:status', status)
   } finally {
@@ -160,7 +303,7 @@ if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
+    if (mainWindow && !presentation().trayOnly) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
     }
@@ -222,18 +365,25 @@ if (!gotLock) {
     logs.start()
     logs.appInfo('Virtual Driver Control started')
 
+    registerTray()
     createWindow()
 
     void heartbeat()
     setInterval(() => void heartbeat(), HEARTBEAT_INTERVAL_MS)
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      if (!mainWindow && !presentation().trayOnly) createWindow()
     })
   })
 
   app.on('window-all-closed', () => {
     logs.stop()
     app.quit()
+  })
+  app.on('before-quit', () => {
+    quitting = true
+    logs.stop()
+    tray?.destroy()
+    tray = null
   })
 }

@@ -20,7 +20,8 @@ import type {
   SaveResult,
   SettingsLoadResult,
   SystemInfo,
-  VddSettings
+  VddSettings,
+  WindowPresentation
 } from '@shared/types'
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
@@ -93,6 +94,9 @@ const api = {
     setBaseDir: (baseDir: string): Promise<BaseDirResult> => ipcRenderer.invoke('prefs:set-base-dir', baseDir)
   },
   window: {
+    presentation: (): Promise<WindowPresentation> => ipcRenderer.invoke('window:presentation'),
+    setTrayOnly: (enabled: boolean): Promise<void> => ipcRenderer.invoke('window:tray-only', enabled),
+    setUnsavedSettings: (dirty: boolean): void => ipcRenderer.send('window:unsaved-settings', dirty),
     minimize: (): void => ipcRenderer.send('window:minimize'),
     maximizeToggle: (): void => ipcRenderer.send('window:maximize-toggle'),
     close: (): void => ipcRenderer.send('window:close')
@@ -102,6 +106,8 @@ const api = {
     onLogs: (cb: (events: LogEvent[]) => void): (() => void) => subscribe('push:logs', cb),
     onPipeActivity: (cb: (activity: PipeActivity) => void): (() => void) => subscribe('push:pipe-activity', cb),
     onMaximized: (cb: (maximized: boolean) => void): (() => void) => subscribe('push:maximized', cb),
+    onWindowPresentation: (cb: (presentation: WindowPresentation) => void): (() => void) => subscribe('push:window-presentation', cb),
+    onTrayConfigChanged: (cb: () => void): (() => void) => subscribe('push:tray-config-changed', cb),
     onInstallProgress: (cb: (progress: InstallProgress) => void): (() => void) => subscribe('push:install-progress', cb),
     onDisplays: (cb: (layout: DisplayLayoutInfo[]) => void): (() => void) => subscribe('push:displays', cb)
   }

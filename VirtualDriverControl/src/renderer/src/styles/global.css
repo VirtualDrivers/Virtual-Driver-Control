@@ -134,6 +134,11 @@ body[data-backdrop='mica'] {
   position: relative;
 }
 
+.app-shell.tray-panel {
+  grid-template-columns: 1fr;
+  grid-template-areas: 'titlebar' 'main';
+}
+
 /* WinUI NavigationView content layer: an elevated pane with a rounded
    top-left corner sitting on the mica backdrop. */
 .app-main {

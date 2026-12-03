@@ -18,6 +18,7 @@ const DEFAULT_PREFS: AppPreferences = {
   theme: 'dark',
   accent: '#4cc2ff',
   baseDir: DEFAULT_BASE_DIR,
+  trayOnly: false,
   audioRoutes: []
 }
 
@@ -41,6 +42,7 @@ export class PrefsService {
     if (typeof next.baseDir !== 'string' || next.baseDir.trim().length === 0) next.baseDir = DEFAULT_BASE_DIR
     if (!/^#[0-9a-fA-F]{6}$/.test(next.accent)) next.accent = DEFAULT_PREFS.accent
     if (!['dark', 'light', 'system'].includes(next.theme)) next.theme = 'dark'
+    next.trayOnly = next.trayOnly === true
     if (!Array.isArray(next.audioRoutes)) next.audioRoutes = []
     next.audioRoutes = next.audioRoutes.slice(0, 16).filter(
       (r) => typeof r?.id === 'string' && typeof r?.sourceId === 'string' && typeof r?.sinkId === 'string'
@@ -142,7 +144,7 @@ export class PrefsService {
         const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<AppPreferences>
         // Migrate the pre-WinUI default accent (mint) to the new default.
         if (parsed.accent === '#36c98e') delete parsed.accent
-        return { ...DEFAULT_PREFS, ...parsed }
+        return { ...DEFAULT_PREFS, ...parsed, trayOnly: parsed.trayOnly === true }
       }
     } catch {
       // fall through to defaults

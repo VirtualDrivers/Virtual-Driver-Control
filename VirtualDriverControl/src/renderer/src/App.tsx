@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { SaveBar } from './components/SaveBar'
 import { Sidebar } from './components/Sidebar'
@@ -10,6 +10,7 @@ import { useDriver } from './stores/driver'
 import { useLogs } from './stores/logs'
 import { useSettings } from './stores/settings'
 import { useUi, type PageId } from './stores/ui'
+import type { WindowPresentation } from '@shared/types'
 
 const PAGES = {
   dashboard: DashboardPage,
@@ -26,6 +27,8 @@ export default function App(): React.JSX.Element {
   const page = useUi((s) => s.page)
   const initPrefs = useUi((s) => s.initPrefs)
   const setMaximized = useUi((s) => s.setMaximized)
+  const setPage = useUi((s) => s.setPage)
+  const [trayMode, setTrayMode] = useState({ trayAvailable: false, trayOnly: false })
 
   useEffect(() => {
     document.body.dataset.backdrop = window.vdd.env.backdrop
@@ -34,16 +37,36 @@ export default function App(): React.JSX.Element {
     void useDriver.getState().init()
     void useSettings.getState().load()
     void useLogs.getState().init()
-    const unsubscribe = window.vdd.events.onMaximized(setMaximized)
-    return unsubscribe
-  }, [initPrefs, setMaximized])
+    let active = true
+    const showPresentation = (presentation: WindowPresentation): void => {
+      if (!active || !presentation) return
+      const { trayOnly, trayAvailable } = presentation
+      setTrayMode({ trayOnly, trayAvailable })
+      setPage(presentation.page)
+    }
+    const unsubscribe = [
+      window.vdd.events.onMaximized(setMaximized),
+      window.vdd.events.onWindowPresentation(showPresentation),
+      window.vdd.events.onTrayConfigChanged(() => {
+        if (!useSettings.getState().dirty) void useSettings.getState().load()
+      }),
+      useSettings.subscribe((state, previous) => {
+        if (state.dirty !== previous.dirty) window.vdd.window.setUnsavedSettings(state.dirty)
+      })
+    ]
+    void window.vdd.window.presentation().then(showPresentation)
+    return () => {
+      active = false
+      unsubscribe.forEach((dispose) => dispose())
+    }
+  }, [initPrefs, setMaximized, setPage])
 
   const Page = PAGES[page]
 
   return (
-    <div className="app-shell">
-      <TitleBar />
-      <Sidebar />
+    <div className={trayMode.trayOnly ? 'app-shell tray-panel' : 'app-shell'}>
+      <TitleBar {...trayMode} />
+      {!trayMode.trayOnly && <Sidebar />}
       <main className="app-main">
         <AnimatePresence mode="wait">
           <motion.div

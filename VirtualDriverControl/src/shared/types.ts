@@ -399,11 +399,20 @@ export interface AppPreferences {
   theme: 'dark' | 'light' | 'system'
   accent: string
   baseDir: string
+  trayOnly: boolean
   /** Saved audio routes, re-armed on app start. */
   audioRoutes: AudioRoute[]
 }
 
 export const DEFAULT_BASE_DIR = 'C:\\VirtualDisplayDriver'
+
+export type PageId = 'dashboard' | 'displays' | 'color' | 'edid' | 'gpu' | 'audio' | 'console' | 'settings'
+
+export interface WindowPresentation {
+  trayAvailable: boolean
+  trayOnly: boolean
+  page: PageId
+}
 
 /** Result of changing the driver folder (prefs + VDDPATH registry together). */
 export interface BaseDirResult {

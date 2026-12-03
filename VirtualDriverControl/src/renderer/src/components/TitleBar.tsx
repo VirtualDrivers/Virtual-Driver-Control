@@ -1,4 +1,4 @@
-import { Loader2, Minus, Square, X, Copy, ShieldAlert } from 'lucide-react'
+import { Loader2, Minus, Square, X, Copy, ShieldAlert, PanelTopClose } from 'lucide-react'
 import type { DriverStatusLevel } from '@shared/types'
 import { useDriver } from '@renderer/stores/driver'
 import { useUi } from '@renderer/stores/ui'
@@ -14,7 +14,7 @@ const LEVEL_META: Record<DriverStatusLevel, { className: string; label: string; 
   unknown: { className: 'unknown', label: 'Checking driver…', logo: logoErr }
 }
 
-export function TitleBar(): React.JSX.Element {
+export function TitleBar({ trayAvailable, trayOnly }: { trayAvailable: boolean; trayOnly: boolean }): React.JSX.Element {
   const status = useDriver((s) => s.status)
   const busy = useDriver((s) => s.busy)
   const sysInfo = useDriver((s) => s.sysInfo)
@@ -51,9 +51,21 @@ export function TitleBar(): React.JSX.Element {
       <div className="titlebar-spacer" />
 
       <div className="window-controls">
-        <button type="button" aria-label="Minimize" onClick={() => window.vdd.window.minimize()}>
-          <Minus size={15} />
-        </button>
+        {trayAvailable && !trayOnly && (
+          <button
+            type="button"
+            title="Run in tray only"
+            aria-label="Run in tray only"
+            onClick={() => void window.vdd.window.setTrayOnly(true)}
+          >
+            <PanelTopClose size={16} />
+          </button>
+        )}
+        {!trayOnly && (
+          <button type="button" aria-label="Minimize" onClick={() => window.vdd.window.minimize()}>
+            <Minus size={15} />
+          </button>
+        )}
         <button type="button" aria-label="Maximize" onClick={() => window.vdd.window.maximizeToggle()}>
           {maximized ? <Copy size={12} style={{ transform: 'scaleX(-1)' }} /> : <Square size={11} />}
         </button>

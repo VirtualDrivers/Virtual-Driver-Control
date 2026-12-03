@@ -173,6 +173,7 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
     // VDDPATH registry value always stays in sync.
     const rest = { ...(patch as Partial<AppPreferences>) }
     delete rest.baseDir
+    delete rest.trayOnly
     const next = prefs.set(rest)
     // Keep the Mica backdrop tint in step with the in-app theme.
     nativeTheme.themeSource = next.theme

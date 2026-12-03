@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { AppPreferences, BaseDirResult } from '@shared/types'
+import type { AppPreferences, BaseDirResult, PageId } from '@shared/types'
 
-export type PageId = 'dashboard' | 'displays' | 'color' | 'edid' | 'gpu' | 'audio' | 'console' | 'settings'
+export type { PageId } from '@shared/types'
 
 export type ToastKind = 'success' | 'error' | 'info' | 'warning'
 
@@ -44,7 +44,7 @@ function applyTheme(prefs: AppPreferences): void {
 
 export const useUi = create<UiState>((set, get) => ({
   page: 'dashboard',
-  prefs: { theme: 'dark', accent: '#4cc2ff', baseDir: 'C:\\VirtualDisplayDriver', audioRoutes: [] },
+  prefs: { theme: 'dark', accent: '#4cc2ff', baseDir: 'C:\\VirtualDisplayDriver', trayOnly: false, audioRoutes: [] },
   prefsLoaded: false,
   toasts: [],
   maximized: false,
