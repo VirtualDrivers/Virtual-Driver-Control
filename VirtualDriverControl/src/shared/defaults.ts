@@ -34,7 +34,7 @@ export const DEFAULT_VDD_SETTINGS: VddSettings = {
     edidCeaOverride: false
   },
   iddCx: {
-    d3d12SwapChain: false,
+    d3d12SwapChain: true,
     virtualI2c: false,
     staticDesktopReencodeFrameCount: 0
   },

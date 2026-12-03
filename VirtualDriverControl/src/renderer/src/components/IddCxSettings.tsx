@@ -44,7 +44,7 @@ export function IddCxSettings(): React.JSX.Element {
         toast('error', 'DisplayID import failed', result.error)
         return
       }
-      setDescriptorImported(true)
+      setDescriptorImported(savedDisplayId)
       patch((draft) => (draft.edid.customDisplayId = true))
       toast('success', 'DisplayID descriptor imported', savedDisplayId
         ? 'The driver reads the new descriptor on restart.'
@@ -115,7 +115,7 @@ export function IddCxSettings(): React.JSX.Element {
           checked={iddCx.d3d12SwapChain}
           onChange={(value) => patch((draft) => (draft.iddCx.d3d12SwapChain = value))}
           label="Direct3D 12 swap chains"
-          sublabel={`Use D3D12 when the runtime and selected GPU support it, with a D3D11 fallback.${support(features?.d3d12)}`}
+          sublabel={`Uses D3D12 automatically on compatible Windows runtimes and GPUs. Turn off to force D3D11.${support(features?.d3d12)}`}
         />
         <Toggle
           checked={edid.customDisplayId}
