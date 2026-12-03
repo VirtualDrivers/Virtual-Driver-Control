@@ -11,6 +11,7 @@ import {
   Wand2
 } from 'lucide-react'
 import { DEFAULT_BASE_DIR, type BackupInfo } from '@shared/types'
+import { IddCxSettings } from '@renderer/components/IddCxSettings'
 import { Card, Field, Modal, NumberField, Segmented, Toggle } from '@renderer/components/ui'
 import { useSettings } from '@renderer/stores/settings'
 import { useUi } from '@renderer/stores/ui'
@@ -66,6 +67,8 @@ export function SettingsPage(): React.JSX.Element {
           <p className="page-subtitle">Driver behavior, configuration file management and app preferences</p>
         </div>
       </div>
+
+      <IddCxSettings />
 
       <div className="card-grid two">
         <Card icon={MousePointer2} title="Cursor">

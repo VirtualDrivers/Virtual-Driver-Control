@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { MAX_STATIC_DESKTOP_REENCODE_COUNT } from '@shared/types'
 import type { AppPreferences, ManagedDriverId, PipeToggleCommand, VddSettings } from '@shared/types'
 import type { AudioService } from './services/audio-service'
 import type { DisplayService } from './services/display-service'
@@ -20,7 +21,7 @@ const TOGGLE_COMMANDS: ReadonlySet<string> = new Set([
   'LOG_DEBUG'
 ])
 
-const QUERY_COMMANDS: ReadonlySet<string> = new Set(['D3DDEVICEGPU', 'IDDCXVERSION', 'GETASSIGNEDGPU', 'GETALLGPUS', 'GETSETTINGS', 'PING'])
+const QUERY_COMMANDS: ReadonlySet<string> = new Set(['D3DDEVICEGPU', 'IDDCXVERSION', 'GETASSIGNEDGPU', 'GETALLGPUS', 'GETSETTINGS', 'PING', 'GETIDDCXFEATURES'])
 
 /** Raw console commands: known verbs only, conservative charset for arguments. */
 const RAW_COMMAND_PATTERN = /^[A-Za-z0-9_]+(?: [A-Za-z0-9_." -]{1,100})?$/
@@ -76,6 +77,11 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   })
 
   ipcMain.handle('pipe:get-driver-settings', () => pipe.getDriverSettings())
+  ipcMain.handle('pipe:get-iddcx-features', () => pipe.getIddCxFeatures())
+  ipcMain.handle('pipe:set-reencode-count', (_e, count: unknown) => {
+    assertReencodeCount(count)
+    return pipe.setReencodeCount(count)
+  })
 
   // --- vdd_settings.xml -------------------------------------------------------
   ipcMain.handle('settings:load', () => settings.load())
@@ -102,6 +108,17 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
     if (typeof xml !== 'string' || !xml.includes('<IddCxMonitorConfig>')) throw new Error('Invalid monitor profile XML')
     const edidBytes = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : undefined
     return settings.saveMonitorProfile(xml, edidBytes)
+  })
+
+  ipcMain.handle('settings:import-display-id', async () => {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Import a standalone DisplayID descriptor',
+      filters: [{ name: 'DisplayID binary', extensions: ['bin'] }],
+      properties: ['openFile']
+    }
+    const window = getWindow()
+    const selection = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))
+    return selection.canceled || !selection.filePaths[0] ? null : settings.importDisplayId(selection.filePaths[0])
   })
 
   // --- Driver / system --------------------------------------------------------
@@ -217,6 +234,12 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   ipcMain.on('window:close', () => getWindow()?.close())
 }
 
+function assertReencodeCount(count: unknown): asserts count is number {
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > MAX_STATIC_DESKTOP_REENCODE_COUNT) {
+    throw new Error(`Reencode count must be an integer between 0 and ${MAX_STATIC_DESKTOP_REENCODE_COUNT}.`)
+  }
+}
+
 function assertSettingsShape(value: unknown): asserts value is VddSettings {
   if (typeof value !== 'object' || value === null) throw new Error('Settings payload must be an object')
   const v = value as Record<string, unknown>
@@ -229,6 +252,7 @@ function assertSettingsShape(value: unknown): asserts value is VddSettings {
     'colour',
     'cursor',
     'edid',
+    'iddCx',
     'edidIntegration',
     'hdrAdvanced',
     'autoResolutions',
@@ -237,4 +261,11 @@ function assertSettingsShape(value: unknown): asserts value is VddSettings {
     if (!(key in v)) throw new Error(`Settings payload missing section: ${key}`)
   }
   if (!Array.isArray(v.resolutions)) throw new Error('resolutions must be an array')
+  const iddCx = v.iddCx as Partial<VddSettings['iddCx']> | null
+  const edid = v.edid as Partial<VddSettings['edid']> | null
+  if (typeof iddCx?.d3d12SwapChain !== 'boolean' || typeof iddCx.virtualI2c !== 'boolean' ||
+      typeof edid?.customDisplayId !== 'boolean') {
+    throw new Error('Invalid IddCx feature settings')
+  }
+  assertReencodeCount(iddCx.staticDesktopReencodeFrameCount)
 }
