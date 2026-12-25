@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AppPreferences, BaseDirResult, PageId } from '@shared/types'
+import { applyLocalePreference } from '@renderer/i18n'
 
 export type { PageId } from '@shared/types'
 
@@ -42,9 +43,22 @@ function applyTheme(prefs: AppPreferences): void {
   root.style.setProperty('--accent', prefs.accent)
 }
 
+/** Applies theme, accent and language from a fresh preference snapshot. */
+function applyPrefs(prefs: AppPreferences): void {
+  applyTheme(prefs)
+  applyLocalePreference(prefs.locale, window.vdd.env.systemLocale)
+}
+
 export const useUi = create<UiState>((set, get) => ({
   page: 'dashboard',
-  prefs: { theme: 'dark', accent: '#4cc2ff', baseDir: 'C:\\VirtualDisplayDriver', trayOnly: false, audioRoutes: [] },
+  prefs: {
+    theme: 'dark',
+    accent: '#4cc2ff',
+    baseDir: 'C:\\VirtualDisplayDriver',
+    trayOnly: false,
+    locale: 'system',
+    audioRoutes: []
+  },
   prefsLoaded: false,
   toasts: [],
   maximized: false,
@@ -62,7 +76,7 @@ export const useUi = create<UiState>((set, get) => ({
   initPrefs: async () => {
     try {
       const prefs = await window.vdd.prefs.get()
-      applyTheme(prefs)
+      applyPrefs(prefs)
       set({ prefs, prefsLoaded: true })
       window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => applyTheme(get().prefs))
     } catch {
@@ -72,7 +86,7 @@ export const useUi = create<UiState>((set, get) => ({
 
   updatePrefs: async (patch) => {
     const prefs = await window.vdd.prefs.set(patch)
-    applyTheme(prefs)
+    applyPrefs(prefs)
     set({ prefs })
   },
 

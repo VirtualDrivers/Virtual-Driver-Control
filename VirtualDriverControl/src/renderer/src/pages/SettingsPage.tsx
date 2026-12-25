@@ -5,14 +5,17 @@ import {
   FileText,
   FolderOpen,
   History,
+  Languages,
   MousePointer2,
   Paintbrush,
   RotateCcw,
   Wand2
 } from 'lucide-react'
+import { LOCALE_LABELS, type Locale } from '@shared/i18n'
 import { DEFAULT_BASE_DIR, type BackupInfo } from '@shared/types'
 import { IddCxSettings } from '@renderer/components/IddCxSettings'
 import { Card, Field, Modal, NumberField, Segmented, Toggle } from '@renderer/components/ui'
+import { useT } from '@renderer/i18n'
 import { useSettings } from '@renderer/stores/settings'
 import { useUi } from '@renderer/stores/ui'
 import { compactDiff, diffLines } from '@renderer/utils/diff'
@@ -20,6 +23,7 @@ import { compactDiff, diffLines } from '@renderer/utils/diff'
 const ACCENT_PRESETS = ['#4cc2ff', '#36c98e', '#9b7bff', '#f0a04c', '#e96bb0', '#f0566a', '#4dd4d4']
 
 export function SettingsPage(): React.JSX.Element {
+  const t = useT()
   const draft = useSettings((s) => s.draft)
   const dirty = useSettings((s) => s.dirty)
   const patch = useSettings((s) => s.patch)
@@ -53,9 +57,9 @@ export function SettingsPage(): React.JSX.Element {
     if (result.ok) {
       await load()
       await refreshBackups()
-      toast('success', 'Backup restored', `${backup.fileName} is now the active configuration. Apply to reload the driver.`)
+      toast('success', t('settings.toast.backupRestored'), t('settings.toast.backupRestoredMsg', { file: backup.fileName }))
     } else {
-      toast('error', 'Restore failed', result.error)
+      toast('error', t('settings.toast.restoreFailed'), result.error)
     }
   }
 
@@ -63,50 +67,50 @@ export function SettingsPage(): React.JSX.Element {
     <div className="page-inner">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Driver behavior, configuration file management and app preferences</p>
+          <h1 className="page-title">{t('settings.title')}</h1>
+          <p className="page-subtitle">{t('settings.subtitle')}</p>
         </div>
       </div>
 
       <IddCxSettings />
 
       <div className="card-grid two">
-        <Card icon={MousePointer2} title="Cursor">
+        <Card icon={MousePointer2} title={t('settings.cursor.title')}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
             <Toggle
               checked={draft.cursor.hardwareCursor}
               onChange={(v) => patch((d) => (d.cursor.hardwareCursor = v))}
-              label="Hardware cursor"
-              sublabel="Composite the cursor on the GPU (recommended)"
+              label={t('settings.cursor.hardware')}
+              sublabel={t('settings.cursor.hardwareSub')}
             />
             <Toggle
               checked={draft.cursor.alphaCursorSupport}
               onChange={(v) => patch((d) => (d.cursor.alphaCursorSupport = v))}
-              label="Alpha-blended cursor"
+              label={t('settings.cursor.alpha')}
             />
             <div className="grid-2">
               <NumberField
-                label="Max cursor width"
+                label={t('settings.cursor.maxWidth')}
                 value={draft.cursor.cursorMaxX}
                 min={16}
                 max={512}
                 onChange={(v) => patch((d) => (d.cursor.cursorMaxX = v))}
               />
               <NumberField
-                label="Max cursor height"
+                label={t('settings.cursor.maxHeight')}
                 value={draft.cursor.cursorMaxY}
                 min={16}
                 max={512}
                 onChange={(v) => patch((d) => (d.cursor.cursorMaxY = v))}
               />
             </div>
-            <Field label="XOR cursor support level" hint="Known upstream quirk: loaded by the driver but not applied">
+            <Field label={t('settings.cursor.xor')} hint={t('settings.cursor.xorHint')}>
               <Segmented
                 value={String(draft.cursor.xorCursorSupportLevel) as '0' | '1' | '2'}
                 options={[
-                  { value: '0', label: 'None' },
-                  { value: '1', label: 'Emulated' },
-                  { value: '2', label: 'Full' }
+                  { value: '0', label: t('settings.cursor.xorNone') },
+                  { value: '1', label: t('settings.cursor.xorEmulated') },
+                  { value: '2', label: t('settings.cursor.xorFull') }
                 ]}
                 onChange={(v) => patch((d) => (d.cursor.xorCursorSupportLevel = Number(v)))}
               />
@@ -114,25 +118,25 @@ export function SettingsPage(): React.JSX.Element {
           </div>
         </Card>
 
-        <Card icon={FileText} title="Logging">
+        <Card icon={FileText} title={t('settings.logging.title')}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
             <Toggle
               checked={draft.logging.sendLogsThroughPipe}
               onChange={(v) => patch((d) => (d.logging.sendLogsThroughPipe = v))}
-              label="Stream logs through pipe"
-              sublabel="Lets this app capture live responses from the driver"
+              label={t('settings.logging.pipe')}
+              sublabel={t('settings.logging.pipeSub')}
             />
             <Toggle
               checked={draft.logging.logging}
               onChange={(v) => patch((d) => (d.logging.logging = v))}
-              label="File logging"
-              sublabel="Daily log files in the Logs folder"
+              label={t('settings.logging.file')}
+              sublabel={t('settings.logging.fileSub')}
             />
             <Toggle
               checked={draft.logging.debugLogging}
               onChange={(v) => patch((d) => (d.logging.debugLogging = v))}
-              label="Debug logging"
-              sublabel="Warning: verbose - creates large files quickly"
+              label={t('settings.logging.debug')}
+              sublabel={t('settings.logging.debugSub')}
             />
           </div>
         </Card>
@@ -140,8 +144,8 @@ export function SettingsPage(): React.JSX.Element {
 
       <Card
         icon={Wand2}
-        title="Auto resolutions"
-        subtitle="Generate display modes from the EDID profile instead of the manual list"
+        title={t('settings.auto.title')}
+        subtitle={t('settings.auto.sub')}
         actions={<Toggle checked={draft.autoResolutions.enabled} onChange={(v) => patch((d) => (d.autoResolutions.enabled = v))} />}
       >
         <div
@@ -153,55 +157,55 @@ export function SettingsPage(): React.JSX.Element {
             pointerEvents: draft.autoResolutions.enabled ? 'auto' : 'none'
           }}
         >
-          <Field label="Source priority">
+          <Field label={t('settings.auto.source')}>
             <Segmented
               value={draft.autoResolutions.sourcePriority as 'manual' | 'edid' | 'combined'}
               options={[
-                { value: 'manual', label: 'Manual list' },
-                { value: 'edid', label: 'EDID modes' },
-                { value: 'combined', label: 'Combined' }
+                { value: 'manual', label: t('settings.auto.sourceManual') },
+                { value: 'edid', label: t('settings.auto.sourceEdid') },
+                { value: 'combined', label: t('settings.auto.sourceCombined') }
               ]}
               onChange={(v) => patch((d) => (d.autoResolutions.sourcePriority = v))}
             />
           </Field>
           <div className="grid-4">
             <NumberField
-              label="Min refresh (Hz)"
+              label={t('settings.auto.minRefresh')}
               value={draft.autoResolutions.edidModeFiltering.minRefreshRate}
               min={1}
               max={1000}
               onChange={(v) => patch((d) => (d.autoResolutions.edidModeFiltering.minRefreshRate = v))}
             />
             <NumberField
-              label="Max refresh (Hz)"
+              label={t('settings.auto.maxRefresh')}
               value={draft.autoResolutions.edidModeFiltering.maxRefreshRate}
               min={1}
               max={1000}
               onChange={(v) => patch((d) => (d.autoResolutions.edidModeFiltering.maxRefreshRate = v))}
             />
             <NumberField
-              label="Min width"
+              label={t('settings.auto.minWidth')}
               value={draft.autoResolutions.edidModeFiltering.minResolutionWidth}
               min={160}
               max={10240}
               onChange={(v) => patch((d) => (d.autoResolutions.edidModeFiltering.minResolutionWidth = v))}
             />
             <NumberField
-              label="Max width"
+              label={t('settings.auto.maxWidth')}
               value={draft.autoResolutions.edidModeFiltering.maxResolutionWidth}
               min={160}
               max={10240}
               onChange={(v) => patch((d) => (d.autoResolutions.edidModeFiltering.maxResolutionWidth = v))}
             />
             <NumberField
-              label="Min height"
+              label={t('settings.auto.minHeight')}
               value={draft.autoResolutions.edidModeFiltering.minResolutionHeight}
               min={120}
               max={4320}
               onChange={(v) => patch((d) => (d.autoResolutions.edidModeFiltering.minResolutionHeight = v))}
             />
             <NumberField
-              label="Max height"
+              label={t('settings.auto.maxHeight')}
               value={draft.autoResolutions.edidModeFiltering.maxResolutionHeight}
               min={120}
               max={4320}
@@ -211,23 +215,23 @@ export function SettingsPage(): React.JSX.Element {
           <Toggle
             checked={draft.autoResolutions.edidModeFiltering.excludeFractionalRates}
             onChange={(v) => patch((d) => (d.autoResolutions.edidModeFiltering.excludeFractionalRates = v))}
-            label="Exclude fractional refresh rates"
-            sublabel="Drop 59.94-style NTSC rates from generated modes"
+            label={t('settings.auto.excludeFractional')}
+            sublabel={t('settings.auto.excludeFractionalSub')}
           />
         </div>
       </Card>
 
       <Card
         icon={FileCode2}
-        title="Configuration file"
+        title={t('settings.config.title')}
         subtitle={`${prefs.baseDir}\\vdd_settings.xml`}
         actions={
           <>
             <button type="button" className="btn ghost small" onClick={() => void window.vdd.system.openPath('base')}>
-              <FolderOpen size={13} /> Open folder
+              <FolderOpen size={13} /> {t('settings.config.openFolder')}
             </button>
             <button type="button" className="btn small" onClick={() => void openXmlPreview()}>
-              <FileCode2 size={13} /> {dirty ? 'Preview changes' : 'View XML'}
+              <FileCode2 size={13} /> {dirty ? t('settings.config.preview') : t('settings.config.viewXml')}
             </button>
           </>
         }
@@ -236,10 +240,10 @@ export function SettingsPage(): React.JSX.Element {
           <div className="row" style={{ gap: 8 }}>
             <History size={14} style={{ color: 'var(--text-faint)' }} />
             <span className="muted" style={{ fontWeight: 580 }}>
-              Backups ({backups.length})
+              {t('settings.config.backups', { count: backups.length })}
             </span>
             <span className="faint" style={{ fontSize: 12 }}>
-              created automatically before every save
+              {t('settings.config.backupsAuto')}
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7, maxHeight: 220, overflowY: 'auto' }}>
@@ -251,35 +255,50 @@ export function SettingsPage(): React.JSX.Element {
                 </span>
                 <span className="faint">{new Date(backup.createdAt).toLocaleString()}</span>
                 <button type="button" className="btn ghost small" onClick={() => void restoreBackup(backup)}>
-                  <RotateCcw size={12} /> Restore
+                  <RotateCcw size={12} /> {t('common.restore')}
                 </button>
               </div>
             ))}
-            {backups.length === 0 && <span className="faint">No backups yet.</span>}
+            {backups.length === 0 && <span className="faint">{t('settings.config.noBackups')}</span>}
           </div>
         </div>
       </Card>
 
-      <Card icon={Paintbrush} title="App preferences">
+      <Card icon={Paintbrush} title={t('settings.app.title')}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <Field label="Theme">
+          <Field label={t('settings.app.language')}>
+            <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+              <span style={{ color: 'var(--text-faint)', display: 'flex' }}>
+                <Languages size={14} />
+              </span>
+              <Segmented
+                value={prefs.locale}
+                options={[
+                  { value: 'system', label: t('settings.locale.system') },
+                  ...(['en', 'zh-CN'] as Locale[]).map((locale) => ({ value: locale, label: LOCALE_LABELS[locale] }))
+                ]}
+                onChange={(v) => void updatePrefs({ locale: v })}
+              />
+            </div>
+          </Field>
+          <Field label={t('settings.app.theme')}>
             <Segmented
               value={prefs.theme}
               options={[
-                { value: 'dark', label: 'Dark' },
-                { value: 'light', label: 'Light' },
-                { value: 'system', label: 'System' }
+                { value: 'dark', label: t('settings.app.themeDark') },
+                { value: 'light', label: t('settings.app.themeLight') },
+                { value: 'system', label: t('settings.app.themeSystem') }
               ]}
               onChange={(v) => void updatePrefs({ theme: v })}
             />
           </Field>
-          <Field label="Accent color">
+          <Field label={t('settings.app.accent')}>
             <div className="row wrap" style={{ gap: 8 }}>
               {ACCENT_PRESETS.map((color) => (
                 <button
                   key={color}
                   type="button"
-                  aria-label={`Accent ${color}`}
+                  aria-label={t('settings.app.accentChoice', { color })}
                   style={{
                     width: 26,
                     height: 26,
@@ -300,13 +319,13 @@ export function SettingsPage(): React.JSX.Element {
 
       <Modal
         open={xmlOpen}
-        title={diff ? 'Pending changes to vdd_settings.xml' : 'vdd_settings.xml'}
+        title={diff ? t('settings.xml.dirtyTitle') : t('settings.xml.title')}
         icon={FileCode2}
         onClose={() => setXmlOpen(false)}
         wide
         footer={
           <button type="button" className="btn ghost" onClick={() => setXmlOpen(false)}>
-            Close
+            {t('common.close')}
           </button>
         }
       >
@@ -316,7 +335,7 @@ export function SettingsPage(): React.JSX.Element {
               'count' in line ? (
                 <div key={idx} className="diff-line ctx" style={{ opacity: 0.5, fontStyle: 'italic' }}>
                   <span className="gutter">⋯</span>
-                  <span> {line.count} unchanged lines</span>
+                  <span> {t('settings.xml.unchanged', { count: line.count })}</span>
                 </div>
               ) : (
                 <div key={idx} className={`diff-line ${line.type}`}>
@@ -345,6 +364,7 @@ export function SettingsPage(): React.JSX.Element {
  * changes are written to the registry first and only applied once verified.
  */
 function DriverFolderField(): React.JSX.Element {
+  const t = useT()
   const prefs = useUi((s) => s.prefs)
   const setBaseDir = useUi((s) => s.setBaseDir)
   const toast = useUi((s) => s.toast)
@@ -365,9 +385,9 @@ function DriverFolderField(): React.JSX.Element {
       const result = await setBaseDir(target)
       if (result.ok) {
         await load()
-        toast('success', 'Driver folder updated', `Registry and app now point at ${result.prefs.baseDir}. Restart the driver device to apply.`)
+        toast('success', t('settings.toast.folderUpdated'), t('settings.toast.folderUpdatedMsg', { path: result.prefs.baseDir }))
       } else {
-        toast('error', 'Folder not changed', result.error)
+        toast('error', t('settings.toast.folderNotChanged'), result.error)
       }
     } finally {
       setApplying(false)
@@ -375,10 +395,7 @@ function DriverFolderField(): React.JSX.Element {
   }
 
   return (
-    <Field
-      label="Driver folder"
-      hint={`The driver reads vdd_settings.xml from this folder (registry VDDPATH, default ${DEFAULT_BASE_DIR}). The app keeps both in sync automatically - changing it may prompt for elevation. Existing files are not moved.`}
-    >
+    <Field label={t('settings.app.driverFolder')} hint={t('settings.app.driverFolderHint', { default: DEFAULT_BASE_DIR })}>
       <div className="row" style={{ gap: 8 }}>
         <input
           type="text"
@@ -390,11 +407,11 @@ function DriverFolderField(): React.JSX.Element {
           onKeyDown={(e) => e.key === 'Enter' && edited && void apply(value.trim())}
         />
         <button type="button" className="btn small primary" disabled={!edited || applying} onClick={() => void apply(value.trim())}>
-          {applying ? 'Applying…' : 'Apply'}
+          {applying ? t('common.applying') : t('common.apply')}
         </button>
         {!isDefault && (
           <button type="button" className="btn ghost small" disabled={applying} onClick={() => void apply(DEFAULT_BASE_DIR)}>
-            Reset to default
+            {t('settings.app.resetDefault')}
           </button>
         )}
       </div>

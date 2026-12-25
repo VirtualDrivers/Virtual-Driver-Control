@@ -34,7 +34,9 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 const api = {
   env: {
     /** Window backdrop chosen by the main process (Mica on Win11 22H2+). */
-    backdrop: (process.argv.includes('--vdd-backdrop=mica') ? 'mica' : 'solid') as 'mica' | 'solid'
+    backdrop: (process.argv.includes('--vdd-backdrop=mica') ? 'mica' : 'solid') as 'mica' | 'solid',
+    /** Windows UI locale, used when the language preference follows the system. */
+    systemLocale: process.argv.find((arg) => arg.startsWith('--vdd-system-locale='))?.slice('--vdd-system-locale='.length) ?? ''
   },
   pipe: {
     ping: (): Promise<boolean> => ipcRenderer.invoke('pipe:ping'),

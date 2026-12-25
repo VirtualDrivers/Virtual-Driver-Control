@@ -1,18 +1,21 @@
 import { Blend, Palette, Sparkles, SunMedium, Triangle } from 'lucide-react'
 import { COLOR_SPACE_PRESETS } from '@shared/defaults'
+import type { MessageKey } from '@shared/i18n'
 import type { ColourFormat } from '@shared/types'
 import { CieDiagram } from '@renderer/components/CieDiagram'
 import { Card, Field, NumberField, Segmented, Toggle } from '@renderer/components/ui'
+import { useT } from '@renderer/i18n'
 import { useSettings } from '@renderer/stores/settings'
 
-const COLOUR_FORMATS: Array<{ value: ColourFormat; label: string; sub: string }> = [
-  { value: 'RGB', label: 'RGB', sub: 'Full fidelity, default' },
-  { value: 'YCbCr444', label: 'YCbCr 4:4:4', sub: 'No chroma subsampling' },
-  { value: 'YCbCr422', label: 'YCbCr 4:2:2', sub: 'Half chroma bandwidth' },
-  { value: 'YCbCr420', label: 'YCbCr 4:2:0', sub: 'Quarter chroma, streaming' }
+const COLOUR_FORMATS: Array<{ value: ColourFormat; label: string; subKey: MessageKey }> = [
+  { value: 'RGB', label: 'RGB', subKey: 'color.format.rgbSub' },
+  { value: 'YCbCr444', label: 'YCbCr 4:4:4', subKey: 'color.format.444Sub' },
+  { value: 'YCbCr422', label: 'YCbCr 4:2:2', subKey: 'color.format.422Sub' },
+  { value: 'YCbCr420', label: 'YCbCr 4:2:0', subKey: 'color.format.420Sub' }
 ]
 
 export function ColorPage(): React.JSX.Element {
+  const t = useT()
   const draft = useSettings((s) => s.draft)
   const patch = useSettings((s) => s.patch)
 
@@ -24,12 +27,12 @@ export function ColorPage(): React.JSX.Element {
     <div className="page-inner">
       <div className="page-header">
         <div>
-          <h1 className="page-title">HDR & Color</h1>
-          <p className="page-subtitle">Pixel format, HDR10 metadata and the color gamut your virtual displays advertise</p>
+          <h1 className="page-title">{t('color.title')}</h1>
+          <p className="page-subtitle">{t('color.subtitle')}</p>
         </div>
       </div>
 
-      <Card icon={Palette} title="Color format" subtitle="How pixels are encoded on the virtual link">
+      <Card icon={Palette} title={t('color.format.title')} subtitle={t('color.format.sub')}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="row wrap" style={{ gap: 9 }}>
             {COLOUR_FORMATS.map((format) => (
@@ -45,7 +48,7 @@ export function ColorPage(): React.JSX.Element {
                 onClick={() => patch((d) => (d.colour.colourFormat = format.value))}
               >
                 <div className="p-dim">{format.label}</div>
-                <div className="p-label">{format.sub}</div>
+                <div className="p-label">{t(format.subKey)}</div>
               </button>
             ))}
           </div>
@@ -53,14 +56,14 @@ export function ColorPage(): React.JSX.Element {
             <Toggle
               checked={draft.colour.hdrPlus}
               onChange={(v) => patch((d) => (d.colour.hdrPlus = v))}
-              label="HDR+"
-              sublabel="Requires Windows 11 23H2+"
+              label={t('quick.hdrPlus')}
+              sublabel={t('color.hdrPlusSub')}
             />
             <Toggle
               checked={draft.colour.sdr10bit}
               onChange={(v) => patch((d) => (d.colour.sdr10bit = v))}
-              label="SDR 10-bit"
-              sublabel="10-bit output without HDR"
+              label={t('quick.sdr10')}
+              sublabel={t('color.sdr10Sub')}
             />
           </div>
         </div>
@@ -68,13 +71,13 @@ export function ColorPage(): React.JSX.Element {
 
       <Card
         icon={SunMedium}
-        title="HDR10 static metadata"
-        subtitle="Mastering display luminance advertised to HDR-aware apps"
+        title={t('color.hdr10.title')}
+        subtitle={t('color.hdr10.sub')}
         actions={<Toggle checked={hdr10.enabled} onChange={(v) => patch((d) => (d.hdrAdvanced.hdr10StaticMetadata.enabled = v))} />}
       >
         <div className="grid-4" style={{ opacity: hdr10.enabled ? 1 : 0.45, pointerEvents: hdr10.enabled ? 'auto' : 'none' }}>
           <NumberField
-            label="Max mastering (nits)"
+            label={t('color.hdr10.maxMastering')}
             value={hdr10.maxDisplayMasteringLuminance}
             min={100}
             max={10000}
@@ -82,7 +85,7 @@ export function ColorPage(): React.JSX.Element {
             onChange={(v) => patch((d) => (d.hdrAdvanced.hdr10StaticMetadata.maxDisplayMasteringLuminance = v))}
           />
           <NumberField
-            label="Min mastering (nits)"
+            label={t('color.hdr10.minMastering')}
             value={hdr10.minDisplayMasteringLuminance}
             min={0.0001}
             max={5}
@@ -90,21 +93,21 @@ export function ColorPage(): React.JSX.Element {
             onChange={(v) => patch((d) => (d.hdrAdvanced.hdr10StaticMetadata.minDisplayMasteringLuminance = v))}
           />
           <NumberField
-            label="MaxCLL (nits)"
+            label={t('color.hdr10.maxCll')}
             value={hdr10.maxContentLightLevel}
             min={100}
             max={10000}
             step={50}
-            hint="Max content light level"
+            hint={t('color.hdr10.maxCllHint')}
             onChange={(v) => patch((d) => (d.hdrAdvanced.hdr10StaticMetadata.maxContentLightLevel = v))}
           />
           <NumberField
-            label="MaxFALL (nits)"
+            label={t('color.hdr10.maxFall')}
             value={hdr10.maxFrameAvgLightLevel}
             min={50}
             max={5000}
             step={50}
-            hint="Max frame-average light level"
+            hint={t('color.hdr10.maxFallHint')}
             onChange={(v) => patch((d) => (d.hdrAdvanced.hdr10StaticMetadata.maxFrameAvgLightLevel = v))}
           />
         </div>
@@ -112,8 +115,8 @@ export function ColorPage(): React.JSX.Element {
 
       <Card
         icon={Triangle}
-        title="Color primaries"
-        subtitle="Drag the gamut your virtual display claims to cover - dashed triangle is sRGB"
+        title={t('color.primaries.title')}
+        subtitle={t('color.primaries.sub')}
         actions={<Toggle checked={primaries.enabled} onChange={(v) => patch((d) => (d.hdrAdvanced.colorPrimaries.enabled = v))} />}
       >
         <div className="row" style={{ alignItems: 'flex-start', gap: 26, flexWrap: 'wrap' }}>
@@ -127,7 +130,7 @@ export function ColorPage(): React.JSX.Element {
             }
           />
           <div style={{ flex: 1, minWidth: 260, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <Field label="Preset gamut">
+            <Field label={t('color.primaries.preset')}>
               <div className="row wrap" style={{ gap: 7 }}>
                 {Object.entries(COLOR_SPACE_PRESETS).map(([name, preset]) => (
                   <button
@@ -150,29 +153,29 @@ export function ColorPage(): React.JSX.Element {
             <table className="data-table" style={{ opacity: primaries.enabled ? 1 : 0.5 }}>
               <thead>
                 <tr>
-                  <th>Primary</th>
+                  <th>{t('color.table.primary')}</th>
                   <th>x</th>
                   <th>y</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td style={{ color: '#ff5d5d' }}>Red</td>
+                  <td style={{ color: '#ff5d5d' }}>{t('color.table.red')}</td>
                   <td className="mono">{primaries.redX.toFixed(4)}</td>
                   <td className="mono">{primaries.redY.toFixed(4)}</td>
                 </tr>
                 <tr>
-                  <td style={{ color: '#4ade80' }}>Green</td>
+                  <td style={{ color: '#4ade80' }}>{t('color.table.green')}</td>
                   <td className="mono">{primaries.greenX.toFixed(4)}</td>
                   <td className="mono">{primaries.greenY.toFixed(4)}</td>
                 </tr>
                 <tr>
-                  <td style={{ color: '#60a5fa' }}>Blue</td>
+                  <td style={{ color: '#60a5fa' }}>{t('color.table.blue')}</td>
                   <td className="mono">{primaries.blueX.toFixed(4)}</td>
                   <td className="mono">{primaries.blueY.toFixed(4)}</td>
                 </tr>
                 <tr>
-                  <td>White point</td>
+                  <td>{t('color.table.white')}</td>
                   <td className="mono">{primaries.whiteX.toFixed(4)}</td>
                   <td className="mono">{primaries.whiteY.toFixed(4)}</td>
                 </tr>
@@ -185,13 +188,13 @@ export function ColorPage(): React.JSX.Element {
       <div className="card-grid two">
         <Card
           icon={Blend}
-          title="Color space & gamma"
+          title={t('color.space.title')}
           actions={<Toggle checked={colorSpace.enabled} onChange={(v) => patch((d) => (d.hdrAdvanced.colorSpace.enabled = v))} />}
         >
           <div
             style={{ display: 'flex', flexDirection: 'column', gap: 14, opacity: colorSpace.enabled ? 1 : 0.45, pointerEvents: colorSpace.enabled ? 'auto' : 'none' }}
           >
-            <Field label={`Gamma correction: ${colorSpace.gammaCorrection.toFixed(2)}`}>
+            <Field label={t('color.space.gamma', { value: colorSpace.gammaCorrection.toFixed(2) })}>
               <input
                 type="range"
                 min={1.0}
@@ -201,7 +204,7 @@ export function ColorPage(): React.JSX.Element {
                 onChange={(e) => patch((d) => (d.hdrAdvanced.colorSpace.gammaCorrection = Number(e.target.value)))}
               />
             </Field>
-            <Field label="Primary color space">
+            <Field label={t('color.space.primary')}>
               <select
                 value={colorSpace.primaryColorSpace}
                 onChange={(e) => patch((d) => (d.hdrAdvanced.colorSpace.primaryColorSpace = e.target.value))}
@@ -216,21 +219,21 @@ export function ColorPage(): React.JSX.Element {
             <Toggle
               checked={colorSpace.enableMatrixTransform}
               onChange={(v) => patch((d) => (d.hdrAdvanced.colorSpace.enableMatrixTransform = v))}
-              label="Matrix transform"
-              sublabel="Apply color space conversion matrix"
+              label={t('color.space.matrix')}
+              sublabel={t('color.space.matrixSub')}
             />
           </div>
         </Card>
 
-        <Card icon={Sparkles} title="Bit depth & SDR level">
+        <Card icon={Sparkles} title={t('color.bit.title')}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <Toggle
               checked={draft.colorAdvanced.bitDepthManagement.autoSelectFromColorSpace}
               onChange={(v) => patch((d) => (d.colorAdvanced.bitDepthManagement.autoSelectFromColorSpace = v))}
-              label="Auto bit depth"
-              sublabel="Derive bit depth from color space"
+              label={t('color.bit.auto')}
+              sublabel={t('color.bit.autoSub')}
             />
-            <Field label="Force bit depth">
+            <Field label={t('color.bit.force')}>
               <Segmented
                 value={String(draft.colorAdvanced.bitDepthManagement.forceBitDepth) as '8' | '10' | '12' | '16'}
                 options={[
@@ -245,11 +248,11 @@ export function ColorPage(): React.JSX.Element {
             <Toggle
               checked={draft.colorAdvanced.bitDepthManagement.fp16SurfaceSupport}
               onChange={(v) => patch((d) => (d.colorAdvanced.bitDepthManagement.fp16SurfaceSupport = v))}
-              label="FP16 surface support"
-              sublabel="Keep enabled for compatibility"
+              label={t('color.bit.fp16')}
+              sublabel={t('color.bit.fp16Sub')}
             />
             <NumberField
-              label="SDR white level (nits)"
+              label={t('color.bit.sdrWhite')}
               value={draft.colorAdvanced.colorFormatExtended.sdrWhiteLevel}
               min={40}
               max={480}

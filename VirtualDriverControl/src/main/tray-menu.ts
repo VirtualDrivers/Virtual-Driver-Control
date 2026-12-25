@@ -1,4 +1,5 @@
 import type { MenuItemConstructorOptions } from 'electron'
+import { t } from '@shared/i18n'
 import type { PageId, PipeToggleCommand, VddSettings } from '@shared/types'
 
 interface TrayMenuOptions {
@@ -45,56 +46,56 @@ export function trayMenu(options: TrayMenuOptions): MenuItemConstructorOptions[]
     menu.push(
       { type: 'separator' },
       {
-        label: 'Displays',
+        label: t('tray.menu.displays'),
         submenu: [
           {
-            label: 'Virtual display count',
+            label: t('tray.menu.displayCount'),
             submenu: [
               ...displayCounts.slice(0, 5),
-              { label: '5 to 16', submenu: displayCounts.slice(5) }
+              { label: t('tray.menu.fiveToSixteen'), submenu: displayCounts.slice(5) }
             ]
           },
-          toggle('Hardware cursor', 'HARDWARECURSOR', settings?.cursor.hardwareCursor),
-          page('Layout and display modes…', 'displays')
+          toggle(t('tray.menu.hardwareCursor'), 'HARDWARECURSOR', settings?.cursor.hardwareCursor),
+          page(t('tray.menu.layout'), 'displays')
         ]
       },
       {
-        label: 'HDR and color',
+        label: t('tray.menu.hdrColor'),
         submenu: [
           toggle('HDR+', 'HDRPLUS', settings?.colour.hdrPlus),
-          toggle('SDR 10-bit', 'SDR10', settings?.colour.sdr10bit),
-          page('Color settings…', 'color')
+          toggle(t('quick.sdr10'), 'SDR10', settings?.colour.sdr10bit),
+          page(t('tray.menu.colorSettings'), 'color')
         ]
       },
       {
         label: 'EDID',
-        submenu: [toggle('Custom EDID', 'CUSTOMEDID', settings?.edid.customEdid), page('EDID Lab…', 'edid')]
+        submenu: [toggle(t('tray.menu.customEdid'), 'CUSTOMEDID', settings?.edid.customEdid), page(t('tray.menu.edidLab'), 'edid')]
       },
-      page('GPU assignment…', 'gpu'),
-      page('Audio controls…', 'audio'),
+      page(t('tray.menu.gpu'), 'gpu'),
+      page(t('tray.menu.audio'), 'audio'),
       {
-        label: 'Diagnostics',
+        label: t('tray.menu.diagnostics'),
         submenu: [
-          toggle('File logging', 'LOGGING', settings?.logging.logging),
-          toggle('Debug logging', 'LOG_DEBUG', settings?.logging.debugLogging),
-          page('Console…', 'console')
+          toggle(t('tray.menu.fileLogging'), 'LOGGING', settings?.logging.logging),
+          toggle(t('tray.menu.debugLogging'), 'LOG_DEBUG', settings?.logging.debugLogging),
+          page(t('tray.menu.console'), 'console')
         ]
       },
-      { label: 'Restart display driver', enabled: options.canRestartDriver, click: options.restart },
-      page('Driver status and installation…', 'dashboard'),
-      page('Settings and backups…', 'settings')
+      { label: t('tray.menu.restartDriver'), enabled: options.canRestartDriver, click: options.restart },
+      page(t('tray.menu.driverStatus'), 'dashboard'),
+      page(t('tray.menu.settings'), 'settings')
     )
   }
 
   menu.push(
     { type: 'separator' },
     {
-      label: trayOnly ? 'Use full Control window' : 'Run in tray only',
+      label: trayOnly ? t('tray.menu.fullWindow') : t('tray.menu.trayOnly'),
       enabled: !busy,
       click: () => options.setMode(!trayOnly)
     }
   )
-  if (!trayOnly) menu.push(page('Open Virtual Driver Control', 'dashboard'))
-  menu.push({ label: 'Quit Virtual Driver Control', enabled: !busy, click: options.quit })
+  if (!trayOnly) menu.push(page(t('tray.menu.open'), 'dashboard'))
+  menu.push({ label: t('tray.menu.quit'), enabled: !busy, click: options.quit })
   return menu
 }

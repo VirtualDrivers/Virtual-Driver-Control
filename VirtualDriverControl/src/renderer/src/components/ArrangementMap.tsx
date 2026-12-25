@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Loader2, Minus, MonitorCheck, Plus, RefreshCw, Star } from 'lucide-react'
 import type { DisplayLayoutInfo } from '@shared/types'
 import { Card } from '@renderer/components/ui'
+import { useT } from '@renderer/i18n'
 import { useDriver } from '@renderer/stores/driver'
 import { useSettings } from '@renderer/stores/settings'
 
@@ -53,6 +54,7 @@ export function useDisplayLayout(): { displays: DisplayLayoutInfo[]; refresh: ()
  * display count control and live legend.
  */
 export function DisplayCanvas(): React.JSX.Element {
+  const t = useT()
   const { displays, refresh } = useDisplayLayout()
   const busy = useDriver((s) => s.busy)
   const online = useDriver((s) => s.status?.pipeConnected === true)
@@ -79,7 +81,7 @@ export function DisplayCanvas(): React.JSX.Element {
 
   let monitors: React.JSX.Element | React.JSX.Element[]
   if (displays.length === 0) {
-    monitors = <div className="canvas-empty faint">Reading display topology…</div>
+    monitors = <div className="canvas-empty faint">{t('arrange.reading')}</div>
   } else {
     const minX = Math.min(...displays.map((d) => d.bounds.x))
     const minY = Math.min(...displays.map((d) => d.bounds.y))
@@ -102,7 +104,7 @@ export function DisplayCanvas(): React.JSX.Element {
             width: Math.max(36, d.bounds.width * scale),
             height: Math.max(26, d.bounds.height * scale)
           }}
-          title={`${d.label}\n${pxW}×${pxH} @ ${d.frequency || '?'} Hz · scale ${Math.round(d.scaleFactor * 100)}%\nposition ${d.bounds.x}, ${d.bounds.y}${d.isVirtual ? '\nVirtual Display Driver' : ''}`}
+          title={`${d.label}\n${pxW}×${pxH} @ ${d.frequency || '?'} Hz · ${t('arrange.scale')} ${Math.round(d.scaleFactor * 100)}%\n${t('arrange.position')} ${d.bounds.x}, ${d.bounds.y}${d.isVirtual ? '\nVirtual Display Driver' : ''}`}
         >
           <span className="ad-name">
             {d.primary && <Star size={10} fill="currentColor" />}
@@ -115,7 +117,7 @@ export function DisplayCanvas(): React.JSX.Element {
             {d.frequency ? `${d.frequency} Hz` : ''}
             {d.scaleFactor !== 1 ? ` · ${Math.round(d.scaleFactor * 100)}%` : ''}
           </span>
-          {d.isVirtual && <span className="ad-badge">VIRTUAL</span>}
+          {d.isVirtual && <span className="ad-badge">{t('arrange.badge')}</span>}
         </div>
       )
     })
@@ -137,23 +139,26 @@ export function DisplayCanvas(): React.JSX.Element {
 
       <div className="canvas-bar">
         <div className="canvas-legend">
-          <span className="chip">{physicalCount} physical</span>
-          <span className={`chip ${virtualCount > 0 ? 'on' : ''}`}>{virtualCount} virtual</span>
+          <span className="chip">{t('arrange.physical', { count: physicalCount })}</span>
+          <span className={`chip ${virtualCount > 0 ? 'on' : ''}`}>{t('arrange.virtual', { count: virtualCount })}</span>
           {count > 0 && virtualCount === 0 && (
             <span className="canvas-hint">
-              {count} configured — {online ? 'applying…' : 'appears when the driver is running'}
+              {t('arrange.configuredHint', {
+                count,
+                state: online ? t('arrange.applying') : t('arrange.appearsOnline')
+              })}
             </span>
           )}
         </div>
         <div className="canvas-controls">
-          <button type="button" className="btn ghost small" onClick={refresh} title="Re-read the display layout">
+          <button type="button" className="btn ghost small" onClick={refresh} title={t('arrange.refreshTitle')}>
             <RefreshCw size={13} />
           </button>
-          <span className="canvas-ctl-label">Virtual displays</span>
+          <span className="canvas-ctl-label">{t('arrange.virtualDisplays')}</span>
           <div className="count-stepper compact">
             <button
               type="button"
-              aria-label="Remove a virtual display"
+              aria-label={t('arrange.removeOne')}
               disabled={busy !== null || count <= 0}
               onClick={() => void applyDisplayCount(count - 1)}
             >
@@ -162,7 +167,7 @@ export function DisplayCanvas(): React.JSX.Element {
             <span className="count-value">{count}</span>
             <button
               type="button"
-              aria-label="Add a virtual display"
+              aria-label={t('arrange.addOne')}
               disabled={busy !== null || count >= MAX_MONITORS}
               onClick={() => void applyDisplayCount(count + 1)}
             >
@@ -176,8 +181,9 @@ export function DisplayCanvas(): React.JSX.Element {
 }
 
 export function ArrangementMap(): React.JSX.Element {
+  const t = useT()
   return (
-    <Card icon={MonitorCheck} title="Desktop arrangement" subtitle="Physical and virtual monitors to scale - live Windows layout">
+    <Card icon={MonitorCheck} title={t('arrange.cardTitle')} subtitle={t('arrange.cardSub')}>
       <DisplayCanvas />
     </Card>
   )

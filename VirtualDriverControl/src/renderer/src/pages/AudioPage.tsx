@@ -17,10 +17,12 @@ import {
 import type { AudioEndpoint } from '@shared/types'
 import { Card, Toggle } from '@renderer/components/ui'
 import { DriverLifecycle } from '@renderer/components/DriverLifecycle'
+import { useT } from '@renderer/i18n'
 import { SYSTEM_AUDIO_SOURCE, useAudio } from '@renderer/stores/audio'
 import { audioRouter } from '@renderer/utils/audio-router'
 
 export function AudioPage(): React.JSX.Element {
+  const t = useT()
   const init = useAudio((s) => s.init)
 
   useEffect(() => {
@@ -31,8 +33,8 @@ export function AudioPage(): React.JSX.Element {
     <div className="page-inner">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Audio</h1>
-          <p className="page-subtitle">Virtual audio devices, Windows endpoint control and live routing</p>
+          <h1 className="page-title">{t('audio.title')}</h1>
+          <p className="page-subtitle">{t('audio.subtitle')}</p>
         </div>
       </div>
 
@@ -48,6 +50,7 @@ export function AudioPage(): React.JSX.Element {
 // ---------------------------------------------------------------------------
 
 function EndpointsCard(): React.JSX.Element {
+  const t = useT()
   const endpoints = useAudio((s) => s.endpoints)
   const loading = useAudio((s) => s.endpointsLoading)
   const error = useAudio((s) => s.endpointsError)
@@ -59,22 +62,22 @@ function EndpointsCard(): React.JSX.Element {
   return (
     <Card
       icon={MonitorSpeaker}
-      title="Windows audio devices"
-      subtitle="Active playback and recording endpoints - volume, mute and default device"
+      title={t('audio.endpoints.title')}
+      subtitle={t('audio.endpoints.sub')}
       actions={
         <button type="button" className="btn ghost small" disabled={loading} onClick={() => void refresh()}>
-          {loading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Refresh
+          {loading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} {t('common.refresh')}
         </button>
       }
     >
       {error && <div className="banner warn" style={{ marginBottom: 10 }}>{error}</div>}
       {endpoints.length === 0 && !error && (
-        <div className="faint">{loading ? 'Enumerating audio endpoints…' : 'No active audio endpoints found.'}</div>
+        <div className="faint">{loading ? t('audio.enumerating') : t('audio.noEndpoints')}</div>
       )}
       <div className="card-grid two">
         <div>
           <div className="nav-section" style={{ margin: '0 0 8px' }}>
-            Output · {outputs.length}
+            {t('audio.output')} · {outputs.length}
           </div>
           <div className="endpoint-list">
             {outputs.map((e) => (
@@ -84,7 +87,7 @@ function EndpointsCard(): React.JSX.Element {
         </div>
         <div>
           <div className="nav-section" style={{ margin: '0 0 8px' }}>
-            Input · {inputs.length}
+            {t('audio.input')} · {inputs.length}
           </div>
           <div className="endpoint-list">
             {inputs.map((e) => (
@@ -98,6 +101,7 @@ function EndpointsCard(): React.JSX.Element {
 }
 
 function EndpointRow(props: { endpoint: AudioEndpoint }): React.JSX.Element {
+  const t = useT()
   const { endpoint } = props
   const setVolume = useAudio((s) => s.setEndpointVolume)
   const setMute = useAudio((s) => s.setEndpointMute)
@@ -109,15 +113,15 @@ function EndpointRow(props: { endpoint: AudioEndpoint }): React.JSX.Element {
       <div className="ep-main">
         <div className="ep-name" title={endpoint.name}>
           {endpoint.name}
-          {endpoint.isVirtual && <span className="ep-badge accent">virtual</span>}
-          {endpoint.isDefault && <span className="ep-badge">default</span>}
-          {endpoint.isDefaultComm && <span className="ep-badge dim">comms</span>}
+          {endpoint.isVirtual && <span className="ep-badge accent">{t('audio.badge.virtual')}</span>}
+          {endpoint.isDefault && <span className="ep-badge">{t('audio.badge.default')}</span>}
+          {endpoint.isDefaultComm && <span className="ep-badge dim">{t('audio.badge.comms')}</span>}
         </div>
         <div className="ep-controls">
           <button
             type="button"
             className={`btn ghost small icon-only ${endpoint.muted ? 'danger' : ''}`}
-            aria-label={endpoint.muted ? 'Unmute' : 'Mute'}
+            aria-label={endpoint.muted ? t('audio.unmute') : t('audio.mute')}
             onClick={() => void setMute(endpoint.id, !endpoint.muted)}
           >
             {endpoint.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
@@ -132,7 +136,7 @@ function EndpointRow(props: { endpoint: AudioEndpoint }): React.JSX.Element {
           <span className="ep-vol mono">{Math.round(endpoint.volume * 100)}%</span>
           {!endpoint.isDefault && (
             <button type="button" className="btn ghost small" onClick={() => void setDefault(endpoint.id)}>
-              <Check size={12} /> Default
+              <Check size={12} /> {t('audio.setDefault')}
             </button>
           )}
         </div>
@@ -146,6 +150,7 @@ function EndpointRow(props: { endpoint: AudioEndpoint }): React.JSX.Element {
 // ---------------------------------------------------------------------------
 
 function RoutingCard(): React.JSX.Element {
+  const t = useT()
   const routes = useAudio((s) => s.routes)
   const webInputs = useAudio((s) => s.webInputs)
   const webOutputs = useAudio((s) => s.webOutputs)
@@ -160,7 +165,7 @@ function RoutingCard(): React.JSX.Element {
   const [sourceId, setSourceId] = useState('')
   const [sinkId, setSinkId] = useState('')
 
-  const sourceOptions = [{ deviceId: SYSTEM_AUDIO_SOURCE, label: 'System audio (default output loopback)' }, ...webInputs]
+  const sourceOptions = [{ deviceId: SYSTEM_AUDIO_SOURCE, label: t('audio.systemAudio') }, ...webInputs]
 
   const add = (): void => {
     const source = sourceOptions.find((d) => d.deviceId === sourceId)
@@ -172,17 +177,17 @@ function RoutingCard(): React.JSX.Element {
   return (
     <Card
       icon={Waves}
-      title="Audio routing"
-      subtitle="Pump any input or the system mix into any output - routes run while the app is open"
+      title={t('audio.routing.title')}
+      subtitle={t('audio.routing.sub')}
       actions={
         <button type="button" className="btn ghost small" onClick={() => void refreshWebDevices()}>
-          <RefreshCw size={13} /> Rescan devices
+          <RefreshCw size={13} /> {t('audio.rescanDevices')}
         </button>
       }
     >
       <div className="route-add">
         <select value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
-          <option value="">Select source…</option>
+          <option value="">{t('audio.selectSource')}</option>
           {sourceOptions.map((d) => (
             <option key={d.deviceId} value={d.deviceId}>
               {d.label}
@@ -191,7 +196,7 @@ function RoutingCard(): React.JSX.Element {
         </select>
         <ArrowRight size={15} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
         <select value={sinkId} onChange={(e) => setSinkId(e.target.value)}>
-          <option value="">Select output…</option>
+          <option value="">{t('audio.selectOutput')}</option>
           {webOutputs.map((d) => (
             <option key={d.deviceId} value={d.deviceId}>
               {d.label}
@@ -199,7 +204,7 @@ function RoutingCard(): React.JSX.Element {
           ))}
         </select>
         <button type="button" className="btn primary small" disabled={!sourceId || !sinkId} onClick={add}>
-          <Plus size={13} /> Add route
+          <Plus size={13} /> {t('audio.addRoute')}
         </button>
       </div>
 
@@ -221,7 +226,7 @@ function RoutingCard(): React.JSX.Element {
               </div>
               <div className="route-controls">
                 <span className="faint" style={{ fontSize: 11 }}>
-                  Gain
+                  {t('audio.gain')}
                 </span>
                 <input
                   type="range"
@@ -238,23 +243,19 @@ function RoutingCard(): React.JSX.Element {
             <button
               type="button"
               className="btn ghost small icon-only"
-              aria-label="Remove route"
+              aria-label={t('audio.removeRoute')}
               onClick={() => void removeRoute(route.id)}
             >
               <Trash2 size={14} />
             </button>
           </div>
         ))}
-        {routes.length === 0 && <div className="faint">No routes yet - add one above.</div>}
+        {routes.length === 0 && <div className="faint">{t('audio.noRoutes')}</div>}
       </div>
 
       <div className="banner info" style={{ marginTop: 12 }}>
         <Info size={15} />
-        <span>
-          <strong>Mic → speaker:</strong> pick a microphone and an output. <strong>Speaker → speaker:</strong> use{' '}
-          <em>System audio</em> as the source. <strong>Speaker → mic:</strong> route into{' '}
-          <em>Speakers (Virtual Audio Driver)</em> - apps then hear it on the matching virtual microphone.
-        </span>
+        <span>{t('audio.help')}</span>
       </div>
     </Card>
   )

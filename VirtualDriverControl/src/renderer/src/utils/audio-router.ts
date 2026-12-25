@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { SYSTEM_AUDIO_SOURCE, type AudioRoute } from '@shared/types'
 
 interface ActiveRoute {
@@ -36,7 +37,7 @@ class AudioRouter {
       for (const track of stream.getVideoTracks()) track.stop()
       if (stream.getAudioTracks().length === 0) {
         for (const track of stream.getTracks()) track.stop()
-        throw new Error('System audio loopback is unavailable on this system')
+        throw new Error(t('audio.error.noLoopback'))
       }
     } else {
       stream = await navigator.mediaDevices.getUserMedia({

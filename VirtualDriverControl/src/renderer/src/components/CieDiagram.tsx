@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useT } from '@renderer/i18n'
 
 /**
  * Interactive CIE 1931 xy chromaticity diagram.
@@ -82,6 +83,7 @@ export function CieDiagram(props: {
   disabled?: boolean
   width?: number
 }): React.JSX.Element {
+  const t = useT()
   const width = props.width ?? 380
   const height = Math.round((width * Y_MAX) / X_MAX)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -174,7 +176,7 @@ export function CieDiagram(props: {
         height={height}
         style={{ position: 'absolute', inset: 0, touchAction: 'none' }}
         role="application"
-        aria-label="Chromaticity diagram"
+        aria-label={t('color.diagram')}
       >
         <polygon points={srgbPoints} fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth={1} strokeDasharray="4 4" />
         <polygon points={trianglePoints} fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.85)" strokeWidth={1.5} />

@@ -2,6 +2,7 @@ import { EventEmitter } from 'events'
 import { promises as fs } from 'fs'
 import { StringDecoder } from 'string_decoder'
 import { join } from 'path'
+import { t } from '@shared/i18n'
 import type { LogEvent, LogSeverity, PipeResult } from '@shared/types'
 import type { PipeClient } from './pipe-client'
 
@@ -119,7 +120,7 @@ export class LogService extends EventEmitter {
     const events: LogEvent[] = []
     const head = result.command.split(' ')[0]
     if (!result.ok) {
-      events.push(this.makeEvent('pipe', 'error', `${head} failed: ${result.error ?? 'unknown error'}`))
+      events.push(this.makeEvent('pipe', 'error', `${head} failed: ${result.error ?? t('log.unknownError')}`))
     } else {
       events.push(this.makeEvent('pipe', 'info', `> ${result.command} (${result.durationMs}ms)`))
       for (const line of result.lines.slice(0, 200)) {

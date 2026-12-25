@@ -2,6 +2,8 @@
  * Shared type contract between the main process, preload bridge and renderer.
  */
 
+import type { LocalePreference } from './i18n'
+
 // ---------------------------------------------------------------------------
 // vdd_settings.xml model
 // ---------------------------------------------------------------------------
@@ -415,6 +417,8 @@ export interface AppPreferences {
   accent: string
   baseDir: string
   trayOnly: boolean
+  /** UI language: follow Windows, or force English / Simplified Chinese. */
+  locale: LocalePreference
   /** Saved audio routes, re-armed on app start. */
   audioRoutes: AudioRoute[]
 }

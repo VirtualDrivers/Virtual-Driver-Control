@@ -4,6 +4,7 @@ import { writeFileSync } from 'fs'
 import os from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
+import { setActiveLocale, t } from '@shared/i18n'
 import type { DriverStatus, DriverStatusLevel, PageId, WindowPresentation } from '@shared/types'
 import { registerIpc } from './ipc'
 import { AudioService } from './services/audio-service'
@@ -38,16 +39,20 @@ function updateStatusIcon(level: DriverStatusLevel): void {
   const icon = nativeImage.createFromPath(STATUS_ICONS[level] ?? STATUS_ICONS.unknown)
   mainWindow?.setIcon(icon)
   tray?.setImage(icon)
-  tray?.setToolTip(`Virtual Driver Control · ${STATUS_LABELS[level]}`)
+  tray?.setToolTip(t('tray.tooltip', { status: statusLabel(level) }))
   currentIconLevel = level
 }
 
-const STATUS_LABELS: Record<DriverStatusLevel, string> = {
-  online: 'Driver online',
-  'installed-offline': 'Driver not responding',
-  'files-only': 'Driver files present, no device',
-  'not-installed': 'Driver not installed',
-  unknown: 'Checking driver…'
+const STATUS_KEYS: Record<DriverStatusLevel, Parameters<typeof t>[0]> = {
+  online: 'tray.status.online',
+  'installed-offline': 'tray.status.installedOffline',
+  'files-only': 'tray.status.filesOnly',
+  'not-installed': 'tray.status.notInstalled',
+  unknown: 'tray.status.unknown'
+}
+
+function statusLabel(level: DriverStatusLevel): string {
+  return t(STATUS_KEYS[level] ?? 'tray.status.unknown')
 }
 
 // Mica needs Windows 11 22H2+; everywhere else we fall back to a solid Fluent base.
@@ -143,7 +148,7 @@ function setTrayOnly(enabled: boolean): void {
   mainWindow?.hide()
   mainWindow?.setSkipTaskbar(true)
   send('push:window-presentation', presentation())
-  tray.displayBalloon({ title: 'Virtual Driver Control', content: 'Right-click the tray icon to open controls or bring back the full window.' })
+  tray.displayBalloon({ title: 'Virtual Driver Control', content: t('tray.balloon') })
 }
 
 async function runTrayAction(
@@ -156,15 +161,15 @@ async function runTrayAction(
   trayResult = pending
   try {
     const result = await action()
-    if (!result.ok) throw new Error(result.error || 'Try again once the driver is ready.')
-    trayResult = result.rebootRequired ? `${success} · Restart Windows to finish` : success
+    if (!result.ok) throw new Error(result.error || t('tray.tryAgain'))
+    trayResult = result.rebootRequired ? t('tray.restartWindows', { message: success }) : success
     send('push:tray-config-changed', undefined)
   } catch (error) {
-    trayResult = 'Action failed'
+    trayResult = t('tray.actionFailed')
     void dialog.showMessageBox({
       type: 'error',
       title: 'Virtual Driver Control',
-      message: 'Driver action failed',
+      message: t('tray.driverActionFailed'),
       detail: error instanceof Error ? error.message : String(error)
     })
   } finally {
@@ -186,19 +191,23 @@ async function openTrayMenu(): Promise<void> {
       settings: saved?.settings,
       canChangeDriver: canRunAction && !!saved?.settings && latestStatus?.pipeConnected === true,
       canRestartDriver: canRunAction && latestStatus?.devicePresent === true,
-      status: STATUS_LABELS[latestStatus?.level ?? 'unknown'],
-      result: unsavedSettings ? 'Save or discard edits to use quick actions' : trayResult,
+      status: statusLabel(latestStatus?.level ?? 'unknown'),
+      result: unsavedSettings ? t('tray.saveOrDiscard') : trayResult,
       open: openControl,
       setMode: setTrayOnly,
       setCount: (count) => {
         if (count === saved?.settings?.monitors.count) return
-        void runTrayAction('Changing display count…', `Virtual display count set to ${count}`, () => pipe.setDisplayCount(count))
+        void runTrayAction(t('tray.changingCount'), t('tray.countSet', { count }), () => pipe.setDisplayCount(count))
       },
       toggle: (command, enabled, name) => {
-        void runTrayAction(`Applying ${name}…`, `${name} ${enabled ? 'enabled' : 'disabled'}`, () => pipe.setToggle(command, enabled))
+        void runTrayAction(
+          t('tray.applyingName', { name }),
+          `${name} ${t(enabled ? 'common.enabled' : 'common.disabled')}`,
+          () => pipe.setToggle(command, enabled)
+        )
       },
       restart: () => {
-        void runTrayAction('Restarting display driver…', 'Display driver restarted', () => installer.restartDevice('display'))
+        void runTrayAction(t('tray.restartingDriver'), t('tray.driverRestarted'), () => installer.restartDevice('display'))
       },
       quit: () => app.quit()
     })
@@ -214,8 +223,11 @@ function registerTray(): void {
       const icon = nativeImage.createFromPath(STATUS_ICONS.unknown)
       if (!icon.isEmpty()) {
         tray = new Tray(icon)
-        tray.setToolTip('Virtual Driver Control')
         tray.on('right-click', () => void openTrayMenu())
+        // The tooltip belongs to the tray, so it can only be localized once the
+        // tray exists - force a refresh instead of the constructor placeholder.
+        currentIconLevel = ''
+        updateStatusIcon(latestStatus?.level ?? 'unknown')
       }
     } catch {
       tray?.destroy()
@@ -249,7 +261,10 @@ function createWindow(showRequested = false): void {
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: true,
-      additionalArguments: [`--vdd-backdrop=${supportsMica ? 'mica' : 'solid'}`]
+      additionalArguments: [
+        `--vdd-backdrop=${supportsMica ? 'mica' : 'solid'}`,
+        `--vdd-system-locale=${app.getLocale()}`
+      ]
     }
   })
 
@@ -283,6 +298,13 @@ function createWindow(showRequested = false): void {
   } else {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
+
+/** Re-resolves the UI language and refreshes the tray tooltip. */
+function applyLocale(): void {
+  setActiveLocale(prefs.resolveLocale(app.getLocale()))
+  currentIconLevel = ''
+  updateStatusIcon(latestStatus?.level ?? 'unknown')
 }
 
 async function heartbeat(): Promise<void> {
@@ -326,10 +348,13 @@ if (!gotLock) {
       app.requestSingleInstanceLock()
     }
 
+    // Translate UI strings for the Windows locale unless the user picked one.
+    applyLocale()
+
     // Mica's tint follows nativeTheme - align it with the saved app theme.
     nativeTheme.themeSource = prefs.get().theme
 
-    registerIpc({ pipe, settings, driver, logs, prefs, installer, audio, displays }, () => mainWindow)
+    registerIpc({ pipe, settings, driver, logs, prefs, installer, audio, displays }, () => mainWindow, applyLocale)
 
     // The driver reads vdd_settings.xml from its VDDPATH registry value -
     // follow it so the app always edits the file the driver actually loads,
@@ -363,7 +388,7 @@ if (!gotLock) {
     )
 
     logs.start()
-    logs.appInfo('Virtual Driver Control started')
+    logs.appInfo(t('main.appStarted'))
 
     registerTray()
     createWindow()

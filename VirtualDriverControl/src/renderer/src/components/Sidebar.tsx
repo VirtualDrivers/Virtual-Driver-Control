@@ -9,28 +9,31 @@ import {
   Volume2
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import type { MessageKey } from '@shared/i18n'
+import { useT } from '@renderer/i18n'
 import { useDriver } from '@renderer/stores/driver'
 import { useUi, type PageId } from '@renderer/stores/ui'
 
 interface NavEntry {
   id: PageId
-  label: string
+  labelKey: MessageKey
   icon: LucideIcon
-  section?: string
+  sectionKey?: MessageKey
 }
 
 const NAV: NavEntry[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'displays', label: 'Displays', icon: MonitorCog, section: 'Configure' },
-  { id: 'color', label: 'HDR & Color', icon: Palette },
-  { id: 'edid', label: 'EDID Lab', icon: ScanEye },
-  { id: 'gpu', label: 'GPU', icon: Cpu },
-  { id: 'audio', label: 'Audio', icon: Volume2 },
-  { id: 'console', label: 'Console', icon: SquareTerminal, section: 'Diagnostics' },
-  { id: 'settings', label: 'Settings', icon: SettingsIcon }
+  { id: 'dashboard', labelKey: 'nav.dashboard', icon: LayoutDashboard },
+  { id: 'displays', labelKey: 'nav.displays', icon: MonitorCog, sectionKey: 'nav.section.configure' },
+  { id: 'color', labelKey: 'nav.color', icon: Palette },
+  { id: 'edid', labelKey: 'nav.edid', icon: ScanEye },
+  { id: 'gpu', labelKey: 'nav.gpu', icon: Cpu },
+  { id: 'audio', labelKey: 'nav.audio', icon: Volume2 },
+  { id: 'console', labelKey: 'nav.console', icon: SquareTerminal, sectionKey: 'nav.section.diagnostics' },
+  { id: 'settings', labelKey: 'nav.settings', icon: SettingsIcon }
 ]
 
 export function Sidebar(): React.JSX.Element {
+  const t = useT()
   const page = useUi((s) => s.page)
   const setPage = useUi((s) => s.setPage)
   const sysInfo = useDriver((s) => s.sysInfo)
@@ -42,7 +45,7 @@ export function Sidebar(): React.JSX.Element {
         const Icon = entry.icon
         return (
           <div key={entry.id}>
-            {entry.section && <div className="nav-section">{entry.section}</div>}
+            {entry.sectionKey && <div className="nav-section">{t(entry.sectionKey)}</div>}
             <button
               type="button"
               className={`nav-item ${page === entry.id ? 'active' : ''}`}
@@ -50,7 +53,7 @@ export function Sidebar(): React.JSX.Element {
               onClick={() => setPage(entry.id)}
             >
               <Icon size={16} strokeWidth={2.1} />
-              {entry.label}
+              {t(entry.labelKey)}
             </button>
           </div>
         )
