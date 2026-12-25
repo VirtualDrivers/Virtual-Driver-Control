@@ -1,11 +1,13 @@
 import { useEffect } from 'react'
 import { Cpu, Gpu, Loader2, RefreshCw, Zap } from 'lucide-react'
 import { Card } from '@renderer/components/ui'
+import { useT } from '@renderer/i18n'
 import { useDriver } from '@renderer/stores/driver'
 import { useSettings } from '@renderer/stores/settings'
 import { useUi } from '@renderer/stores/ui'
 
 export function GpuPage(): React.JSX.Element {
+  const t = useT()
   const gpus = useDriver((s) => s.gpus)
   const gpusLoading = useDriver((s) => s.gpusLoading)
   const refreshGpus = useDriver((s) => s.refreshGpus)
@@ -25,26 +27,26 @@ export function GpuPage(): React.JSX.Element {
     <div className="page-inner">
       <div className="page-header">
         <div>
-          <h1 className="page-title">GPU</h1>
-          <p className="page-subtitle">Choose which adapter renders your virtual displays</p>
+          <h1 className="page-title">{t('gpu.title')}</h1>
+          <p className="page-subtitle">{t('gpu.subtitle')}</p>
         </div>
         <button type="button" className="btn small" disabled={gpusLoading} onClick={() => void refreshGpus()}>
           {gpusLoading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-          Rescan
+          {t('common.rescan')}
         </button>
       </div>
 
       {!online && (
         <div className="banner info">
           <Cpu size={15} />
-          Driver offline - adapters listed from Windows (WMI). Assignments are staged into the draft configuration.
+          {t('gpu.offlineBanner')}
         </div>
       )}
 
       <Card
         icon={Gpu}
-        title="Available adapters"
-        subtitle={online ? 'Enumerated by the driver via GETALLGPUS' : 'Enumerated via WMI'}
+        title={t('gpu.available.title')}
+        subtitle={online ? t('gpu.available.subOnline') : t('gpu.available.subOffline')}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className={`gpu-card ${isDefault ? 'assigned' : ''}`}>
@@ -52,16 +54,16 @@ export function GpuPage(): React.JSX.Element {
               <Zap size={18} />
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 620 }}>System default</div>
+              <div style={{ fontWeight: 620 }}>{t('common.systemDefault')}</div>
               <div className="faint" style={{ fontSize: 12 }}>
-                Let Windows pick the adapter (recommended for single-GPU systems)
+                {t('gpu.systemDefaultSub')}
               </div>
             </div>
             {isDefault ? (
-              <span className="badge ok">assigned</span>
+              <span className="badge ok">{t('common.assigned')}</span>
             ) : (
               <button type="button" className="btn small" disabled={busy !== null} onClick={() => void assignGpu('default')}>
-                Assign
+                {t('common.assign')}
               </button>
             )}
           </div>
@@ -76,27 +78,27 @@ export function GpuPage(): React.JSX.Element {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 620, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{gpu.name}</div>
                   <div className="faint" style={{ fontSize: 12 }}>
-                    {gpu.source === 'pipe' ? 'Reported by driver' : 'Reported by Windows'}
-                    {gpu.driverVersion ? ` · driver ${gpu.driverVersion}` : ''}
-                    {gpu.vramMB ? ` · ${(gpu.vramMB / 1024).toFixed(1)} GB VRAM` : ''}
+                    {gpu.source === 'pipe' ? t('gpu.reportedByDriver') : t('gpu.reportedByWindows')}
+                    {gpu.driverVersion ? ` · ${t('gpu.driverVersion', { version: gpu.driverVersion })}` : ''}
+                    {gpu.vramMB ? ` · ${t('gpu.vram', { size: (gpu.vramMB / 1024).toFixed(1) })}` : ''}
                   </div>
                 </div>
                 {assigned ? (
-                  <span className="badge ok">assigned</span>
+                  <span className="badge ok">{t('common.assigned')}</span>
                 ) : (
                   <button type="button" className="btn small" disabled={busy !== null} onClick={() => void assignGpu(gpu.name)}>
-                    Assign
+                    {t('common.assign')}
                   </button>
                 )}
               </div>
             )
           })}
 
-          {gpus.length === 0 && !gpusLoading && <span className="faint">No adapters found.</span>}
+          {gpus.length === 0 && !gpusLoading && <span className="faint">{t('gpu.none')}</span>}
         </div>
       </Card>
 
-      <Card icon={Cpu} title="Diagnostics" subtitle="Query the driver directly - results stream to the console">
+      <Card icon={Cpu} title={t('gpu.diag.title')} subtitle={t('gpu.diag.sub')}>
         <div className="row wrap">
           <button
             type="button"
@@ -107,7 +109,7 @@ export function GpuPage(): React.JSX.Element {
               setPage('console')
             }}
           >
-            D3D device info
+            {t('gpu.diag.device')}
           </button>
           <button
             type="button"
@@ -118,7 +120,7 @@ export function GpuPage(): React.JSX.Element {
               setPage('console')
             }}
           >
-            Assigned GPU
+            {t('gpu.diag.assigned')}
           </button>
           <button
             type="button"
@@ -129,7 +131,7 @@ export function GpuPage(): React.JSX.Element {
               setPage('console')
             }}
           >
-            IddCx version
+            {t('gpu.diag.iddcx')}
           </button>
           <button
             type="button"
@@ -140,7 +142,7 @@ export function GpuPage(): React.JSX.Element {
               setPage('console')
             }}
           >
-            All GPUs
+            {t('gpu.diag.all')}
           </button>
         </div>
       </Card>

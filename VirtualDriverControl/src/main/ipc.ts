@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { t } from '@shared/i18n'
 import { MAX_STATIC_DESKTOP_REENCODE_COUNT } from '@shared/types'
 import type { AppPreferences, ManagedDriverId, PipeToggleCommand, VddSettings } from '@shared/types'
 import type { AudioService } from './services/audio-service'
@@ -38,10 +39,14 @@ export interface IpcServices {
 }
 
 function assertDriverId(value: unknown): asserts value is ManagedDriverId {
-  if (value !== 'display' && value !== 'audio') throw new Error('Unknown driver id')
+  if (value !== 'display' && value !== 'audio') throw new Error(t('error.unknownDriver'))
 }
 
-export function registerIpc(services: IpcServices, getWindow: () => BrowserWindow | null): void {
+export function registerIpc(
+  services: IpcServices,
+  getWindow: () => BrowserWindow | null,
+  onPrefsChanged?: (prefs: AppPreferences) => void
+): void {
   const { pipe, settings, driver, logs, prefs, installer, audio, displays } = services
 
   // --- Pipe -----------------------------------------------------------------
@@ -49,30 +54,30 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
 
   ipcMain.handle('pipe:set-display-count', (_e, count: unknown) => {
     const n = Number(count)
-    if (!Number.isFinite(n) || n < 0 || n > 16) throw new Error('Display count must be between 0 and 16')
+    if (!Number.isFinite(n) || n < 0 || n > 16) throw new Error(t('error.displayCountRange'))
     return pipe.setDisplayCount(n)
   })
 
   ipcMain.handle('pipe:toggle', (_e, name: unknown, value: unknown) => {
-    if (typeof name !== 'string' || !TOGGLE_COMMANDS.has(name)) throw new Error('Unknown toggle command')
+    if (typeof name !== 'string' || !TOGGLE_COMMANDS.has(name)) throw new Error(t('error.unknownToggle'))
     return pipe.setToggle(name as PipeToggleCommand, value === true)
   })
 
   ipcMain.handle('pipe:set-gpu', (_e, name: unknown) => {
-    if (typeof name !== 'string' || name.trim().length === 0) throw new Error('GPU name required')
+    if (typeof name !== 'string' || name.trim().length === 0) throw new Error(t('error.gpuName'))
     return pipe.setGpu(name.trim())
   })
 
   ipcMain.handle('pipe:query', (_e, command: unknown) => {
-    if (typeof command !== 'string' || !QUERY_COMMANDS.has(command)) throw new Error('Unknown query command')
+    if (typeof command !== 'string' || !QUERY_COMMANDS.has(command)) throw new Error(t('error.unknownQuery'))
     return pipe.send(command)
   })
 
   ipcMain.handle('pipe:send-raw', (_e, command: unknown) => {
-    if (typeof command !== 'string') throw new Error('Command must be a string')
+    if (typeof command !== 'string') throw new Error(t('error.commandString'))
     const trimmed = command.trim()
-    if (trimmed.length === 0 || trimmed.length > 127) throw new Error('Command must be 1-127 characters')
-    if (!RAW_COMMAND_PATTERN.test(trimmed)) throw new Error('Command contains unsupported characters')
+    if (trimmed.length === 0 || trimmed.length > 127) throw new Error(t('error.commandLength'))
+    if (!RAW_COMMAND_PATTERN.test(trimmed)) throw new Error(t('error.commandCharset'))
     return pipe.send(trimmed)
   })
 
@@ -100,20 +105,20 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   ipcMain.handle('settings:backups', () => settings.listBackups())
 
   ipcMain.handle('settings:restore', (_e, fileName: unknown) => {
-    if (typeof fileName !== 'string') throw new Error('Backup file name required')
+    if (typeof fileName !== 'string') throw new Error(t('error.backupName'))
     return settings.restoreBackup(fileName)
   })
 
   ipcMain.handle('settings:save-monitor-profile', (_e, xml: unknown, bytes: unknown) => {
-    if (typeof xml !== 'string' || !xml.includes('<IddCxMonitorConfig>')) throw new Error('Invalid monitor profile XML')
+    if (typeof xml !== 'string' || !xml.includes('<IddCxMonitorConfig>')) throw new Error(t('error.monitorProfile'))
     const edidBytes = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : undefined
     return settings.saveMonitorProfile(xml, edidBytes)
   })
 
   ipcMain.handle('settings:import-display-id', async () => {
     const options: Electron.OpenDialogOptions = {
-      title: 'Import a standalone DisplayID descriptor',
-      filters: [{ name: 'DisplayID binary', extensions: ['bin'] }],
+      title: t('main.importDisplayIdTitle'),
+      filters: [{ name: t('main.displayIdBinary'), extensions: ['bin'] }],
       properties: ['openFile']
     }
     const window = getWindow()
@@ -139,7 +144,7 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   ipcMain.handle('installer:install', (_e, driverId: unknown, instances: unknown) => {
     assertDriverId(driverId)
     const n = instances === undefined ? 1 : Number(instances)
-    if (!Number.isFinite(n) || n < 1 || n > 4) throw new Error('Instance count must be between 1 and 4')
+    if (!Number.isFinite(n) || n < 1 || n > 4) throw new Error(t('error.instancesRange'))
     return installer.downloadAndInstall(driverId, n)
   })
   ipcMain.handle('installer:uninstall', (_e, driverId: unknown) => {
@@ -153,7 +158,7 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   ipcMain.handle('installer:set-instances', (_e, driverId: unknown, count: unknown) => {
     assertDriverId(driverId)
     const n = Number(count)
-    if (!Number.isFinite(n) || n < 1 || n > 4) throw new Error('Instance count must be between 1 and 4')
+    if (!Number.isFinite(n) || n < 1 || n > 4) throw new Error(t('error.instancesRange'))
     return installer.setInstances(driverId, n)
   })
   ipcMain.handle('installer:test-signing', () => installer.testSigningEnabled())
@@ -162,17 +167,17 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   // --- Windows audio endpoints ---------------------------------------------------
   ipcMain.handle('audio:endpoints', () => audio.listEndpoints())
   ipcMain.handle('audio:set-default', (_e, id: unknown) => {
-    if (typeof id !== 'string') throw new Error('Endpoint id required')
+    if (typeof id !== 'string') throw new Error(t('error.endpointId'))
     return audio.setDefaultEndpoint(id)
   })
   ipcMain.handle('audio:set-volume', (_e, id: unknown, volume: unknown) => {
-    if (typeof id !== 'string') throw new Error('Endpoint id required')
+    if (typeof id !== 'string') throw new Error(t('error.endpointId'))
     const v = Number(volume)
-    if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error('Volume must be 0..1')
+    if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error(t('error.volumeRange'))
     return audio.setVolume(id, v)
   })
   ipcMain.handle('audio:set-mute', (_e, id: unknown, muted: unknown) => {
-    if (typeof id !== 'string') throw new Error('Endpoint id required')
+    if (typeof id !== 'string') throw new Error(t('error.endpointId'))
     return audio.setMute(id, muted === true)
   })
 
@@ -185,7 +190,7 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
   // --- Preferences --------------------------------------------------------------
   ipcMain.handle('prefs:get', () => prefs.get())
   ipcMain.handle('prefs:set', (_e, patch: unknown) => {
-    if (typeof patch !== 'object' || patch === null) throw new Error('Invalid preferences')
+    if (typeof patch !== 'object' || patch === null) throw new Error(t('error.invalidPrefs'))
     // baseDir changes must go through prefs:set-base-dir so the driver's
     // VDDPATH registry value always stays in sync.
     const rest = { ...(patch as Partial<AppPreferences>) }
@@ -194,10 +199,11 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
     const next = prefs.set(rest)
     // Keep the Mica backdrop tint in step with the in-app theme.
     nativeTheme.themeSource = next.theme
+    onPrefsChanged?.(next)
     return next
   })
   ipcMain.handle('prefs:set-base-dir', async (_e, baseDir: unknown) => {
-    if (typeof baseDir !== 'string' || baseDir.trim().length === 0) throw new Error('Path required')
+    if (typeof baseDir !== 'string' || baseDir.trim().length === 0) throw new Error(t('error.pathRequired'))
     const result = await prefs.setBaseDir(baseDir)
     // Seed the new location with defaults so the driver finds a config there.
     if (result.ok) await settings.ensureDefaults()
@@ -206,7 +212,7 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
 
   // --- Shell ----------------------------------------------------------------------
   ipcMain.handle('shell:open-external', (_e, url: unknown) => {
-    if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new Error('Only https links may be opened')
+    if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new Error(t('error.httpsOnly'))
     return shell.openExternal(url)
   })
 
@@ -219,7 +225,7 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
       edid: `${base}\\EDID`
     }
     const target = typeof which === 'string' ? targets[which] : undefined
-    if (!target) throw new Error('Unknown folder')
+    if (!target) throw new Error(t('error.unknownFolder'))
     return shell.openPath(target)
   })
 
@@ -236,12 +242,12 @@ export function registerIpc(services: IpcServices, getWindow: () => BrowserWindo
 
 function assertReencodeCount(count: unknown): asserts count is number {
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > MAX_STATIC_DESKTOP_REENCODE_COUNT) {
-    throw new Error(`Reencode count must be an integer between 0 and ${MAX_STATIC_DESKTOP_REENCODE_COUNT}.`)
+    throw new Error(t('error.reencodeRange', { max: MAX_STATIC_DESKTOP_REENCODE_COUNT }))
   }
 }
 
 function assertSettingsShape(value: unknown): asserts value is VddSettings {
-  if (typeof value !== 'object' || value === null) throw new Error('Settings payload must be an object')
+  if (typeof value !== 'object' || value === null) throw new Error(t('error.settingsObject'))
   const v = value as Record<string, unknown>
   for (const key of [
     'monitors',
@@ -258,14 +264,14 @@ function assertSettingsShape(value: unknown): asserts value is VddSettings {
     'autoResolutions',
     'colorAdvanced'
   ]) {
-    if (!(key in v)) throw new Error(`Settings payload missing section: ${key}`)
+    if (!(key in v)) throw new Error(t('error.settingsMissing', { key }))
   }
-  if (!Array.isArray(v.resolutions)) throw new Error('resolutions must be an array')
+  if (!Array.isArray(v.resolutions)) throw new Error(t('error.resolutionsArray'))
   const iddCx = v.iddCx as Partial<VddSettings['iddCx']> | null
   const edid = v.edid as Partial<VddSettings['edid']> | null
   if (typeof iddCx?.d3d12SwapChain !== 'boolean' || typeof iddCx.virtualI2c !== 'boolean' ||
       typeof edid?.customDisplayId !== 'boolean') {
-    throw new Error('Invalid IddCx feature settings')
+    throw new Error(t('error.iddcxFeatures'))
   }
   assertReencodeCount(iddCx.staticDesktopReencodeFrameCount)
 }

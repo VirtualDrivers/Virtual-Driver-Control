@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { t } from '@shared/i18n'
 import type { InstallProgress, LifecycleResult, ManagedDeviceState, ManagedDriverId, ReleaseInfo } from '@shared/types'
 import { useAudio } from './audio'
 import { useDriver } from './driver'
@@ -71,7 +72,7 @@ export const useInstaller = create<InstallerState>((set, get) => {
     set({ working: { driver, op }, progress: null })
     try {
       const result = await action()
-      if (result.rebootRequired) toast('info', 'Restart required', 'Restart Windows to finish installing the driver.')
+      if (result.rebootRequired) toast('info', t('installer.toast.restartRequired'), t('installer.toast.restartRequiredMsg'))
       else if (result.ok) toast('success', successTitle, successMessage)
       else toast('error', failTitle, result.error ?? result.detail)
     } finally {
@@ -122,11 +123,9 @@ export const useInstaller = create<InstallerState>((set, get) => {
         driver,
         'install',
         () => window.vdd.installer.install(driver, instances),
-        'Driver installed',
-        driver === 'display'
-          ? 'The Virtual Display Driver is now installed and starting up.'
-          : 'The Virtual Audio Driver is now installed - new audio devices should appear shortly.',
-        'Install failed'
+        t('installer.toast.installed'),
+        driver === 'display' ? t('installer.toast.installedDisplay') : t('installer.toast.installedAudio'),
+        t('installer.toast.installFailed')
       ),
 
     uninstallDriver: (driver) =>
@@ -134,9 +133,9 @@ export const useInstaller = create<InstallerState>((set, get) => {
         driver,
         'uninstall',
         () => window.vdd.installer.uninstall(driver),
-        'Driver uninstalled',
-        driver === 'display' ? 'Configuration files were kept for a future reinstall.' : undefined,
-        'Uninstall failed'
+        t('installer.toast.uninstalled'),
+        driver === 'display' ? t('installer.toast.uninstalledDisplay') : undefined,
+        t('installer.toast.uninstallFailed')
       ),
 
     restartDevice: (driver) =>
@@ -144,9 +143,9 @@ export const useInstaller = create<InstallerState>((set, get) => {
         driver,
         'restart',
         () => window.vdd.installer.restartDevice(driver),
-        'Device restarted',
-        'The device was disabled and re-enabled.',
-        'Restart failed'
+        t('installer.toast.deviceRestarted'),
+        t('installer.toast.deviceRestartedMsg'),
+        t('installer.toast.restartFailed')
       ),
 
     setInstances: (driver, count) =>
@@ -154,9 +153,9 @@ export const useInstaller = create<InstallerState>((set, get) => {
         driver,
         'instances',
         () => window.vdd.installer.setInstances(driver, count),
-        'Device count updated',
-        `${count} virtual audio device${count === 1 ? '' : 's'} now present.`,
-        'Failed to change device count'
+        t('installer.toast.devicesUpdated'),
+        count === 1 ? t('installer.toast.devicesNowSingle') : t('installer.toast.devicesNow', { count }),
+        t('installer.toast.devicesFailed')
       ),
 
     refreshTestSigning: async () => {
@@ -174,9 +173,13 @@ export const useInstaller = create<InstallerState>((set, get) => {
       try {
         const result = await window.vdd.installer.setTestSigning(enabled)
         if (result.ok) {
-          toast('success', `Test signing ${enabled ? 'enabled' : 'disabled'}`, 'Restart Windows for the change to take effect.')
+          toast(
+            'success',
+            t(enabled ? 'installer.toast.testSigningEnabled' : 'installer.toast.testSigningDisabled'),
+            t('installer.toast.testSigningRestart')
+          )
         } else {
-          toast('error', 'Test signing change failed', result.error ?? result.detail)
+          toast('error', t('installer.toast.testSigningFailed'), result.error ?? result.detail)
         }
       } finally {
         set({ working: null, progress: null })

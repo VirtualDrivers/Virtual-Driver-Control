@@ -11,22 +11,24 @@ import {
   ShieldCheck,
   Workflow
 } from 'lucide-react'
+import type { MessageKey } from '@shared/i18n'
 import { generateMonitorProfileXml, parseEdid } from '@shared/edid'
 import type { ParsedEdid } from '@shared/types'
 import { CieDiagram } from '@renderer/components/CieDiagram'
 import { Card, Field, Toggle } from '@renderer/components/ui'
+import { useT } from '@renderer/i18n'
 import { useDriver } from '@renderer/stores/driver'
 import { useSettings } from '@renderer/stores/settings'
 import { useUi } from '@renderer/stores/ui'
 
-const SOURCE_LABEL: Record<string, string> = {
-  detailed: 'Detailed (DTD)',
-  'cea-vic': 'CEA-861 VIC',
-  standard: 'Standard',
-  established: 'Established'
+const SOURCE_KEYS: Record<string, MessageKey> = {
+  detailed: 'edid.source.detailed',
+  standard: 'edid.source.standard',
+  established: 'edid.source.established'
 }
 
 export function EdidPage(): React.JSX.Element {
+  const t = useT()
   const [edid, setEdid] = useState<ParsedEdid | null>(null)
   const [fileName, setFileName] = useState('')
   const [bytes, setBytes] = useState<Uint8Array | null>(null)
@@ -42,7 +44,7 @@ export function EdidPage(): React.JSX.Element {
 
   const loadFile = async (file: File): Promise<void> => {
     if (file.size > 4096) {
-      toast('warning', 'Not an EDID file', 'EDID blobs are at most a few hundred bytes.')
+      toast('warning', t('edid.toast.notEdid'), t('edid.toast.notEdidMsg'))
       return
     }
     const buffer = new Uint8Array(await file.arrayBuffer())
@@ -51,9 +53,9 @@ export function EdidPage(): React.JSX.Element {
     setEdid(parsed)
     setFileName(file.name)
     if (!parsed.valid && parsed.errors.length > 0) {
-      toast('error', 'EDID parse failed', parsed.errors[0])
+      toast('error', t('edid.toast.parseFailed'), parsed.errors[0])
     } else {
-      toast('success', 'EDID decoded', `${parsed.timings.length} display modes found`)
+      toast('success', t('edid.toast.decoded'), t('edid.toast.decodedMsg', { count: parsed.timings.length }))
     }
   }
 
@@ -68,9 +70,9 @@ export function EdidPage(): React.JSX.Element {
           d.edidIntegration.enabled = true
           d.edidIntegration.autoConfigureFromEdid = true
         })
-        toast('success', 'Monitor profile exported', 'monitor_profile.xml + user_edid.bin written. EDID integration enabled in the draft - save to persist.')
+        toast('success', t('edid.toast.exported'), t('edid.toast.exportedMsg'))
       } else {
-        toast('error', 'Export failed', result.error)
+        toast('error', t('edid.toast.exportFailed'), result.error)
       }
     } finally {
       setExporting(false)
@@ -81,12 +83,12 @@ export function EdidPage(): React.JSX.Element {
     <div className="page-inner">
       <div className="page-header">
         <div>
-          <h1 className="page-title">EDID Lab</h1>
-          <p className="page-subtitle">Decode real monitor EDIDs and teach your virtual displays to impersonate them</p>
+          <h1 className="page-title">{t('edid.title')}</h1>
+          <p className="page-subtitle">{t('edid.subtitle')}</p>
         </div>
       </div>
 
-      <Card icon={ScanEye} title="EDID decoder" subtitle="Drop a .bin / .edid / .dat blob captured from a physical monitor">
+      <Card icon={ScanEye} title={t('edid.decoder.title')} subtitle={t('edid.decoder.sub')}>
         <input
           ref={fileInput}
           type="file"
@@ -117,9 +119,9 @@ export function EdidPage(): React.JSX.Element {
           }}
         >
           <FileUp size={28} strokeWidth={1.6} />
-          <div style={{ fontWeight: 600 }}>{fileName || 'Drop an EDID binary here'}</div>
+          <div style={{ fontWeight: 600 }}>{fileName || t('edid.drop')}</div>
           <div className="faint" style={{ fontSize: 12 }}>
-            {fileName ? 'Drop another file to replace' : 'or click to browse - 128/256/512 byte blobs supported'}
+            {fileName ? t('edid.dropReplace') : t('edid.browse')}
           </div>
         </div>
       </Card>
@@ -127,46 +129,53 @@ export function EdidPage(): React.JSX.Element {
       {edid && (
         <>
           <div className="card-grid two">
-            <Card icon={Fingerprint} title="Identity" subtitle={fileName}>
+            <Card icon={Fingerprint} title={t('edid.identity.title')} subtitle={fileName}>
               <table className="data-table">
                 <tbody>
                   <tr>
-                    <td>Monitor name</td>
+                    <td>{t('edid.identity.monitorName')}</td>
                     <td>{edid.displayName ?? '—'}</td>
                   </tr>
                   <tr>
-                    <td>Manufacturer</td>
+                    <td>{t('edid.identity.manufacturer')}</td>
                     <td className="mono">
                       {edid.manufacturerId} · product {edid.productCode.toString(16).toUpperCase().padStart(4, '0')}h
                     </td>
                   </tr>
                   <tr>
-                    <td>Serial</td>
+                    <td>{t('edid.identity.serial')}</td>
                     <td className="mono">{edid.serialString ?? edid.serialNumber}</td>
                   </tr>
                   <tr>
-                    <td>Manufactured</td>
+                    <td>{t('edid.identity.manufactured')}</td>
                     <td>
                       {edid.manufactureYear}
-                      {edid.manufactureWeek > 0 && edid.manufactureWeek <= 54 ? `, week ${edid.manufactureWeek}` : ''}
+                      {edid.manufactureWeek > 0 && edid.manufactureWeek <= 54
+                        ? `, ${t('edid.identity.week', { week: edid.manufactureWeek })}`
+                        : ''}
                     </td>
                   </tr>
                   <tr>
-                    <td>EDID version</td>
+                    <td>{t('edid.identity.version')}</td>
                     <td>
-                      {edid.edidVersion} · {edid.extensionCount} extension block{edid.extensionCount === 1 ? '' : 's'}
+                      {edid.edidVersion} ·{' '}
+                      {edid.extensionCount === 1
+                        ? t('edid.identity.extensionsSingle')
+                        : t('edid.identity.extensions', { count: edid.extensionCount })}
                     </td>
                   </tr>
                   <tr>
-                    <td>Interface</td>
+                    <td>{t('edid.identity.interface')}</td>
                     <td>
-                      {edid.digital ? `Digital (${edid.videoInterface ?? 'unknown'})` : 'Analog'}
+                      {edid.digital
+                        ? t('edid.identity.digital', { iface: edid.videoInterface ?? t('edid.identity.unknown') })
+                        : t('edid.identity.analog')}
                       {edid.bitDepth ? ` · ${edid.bitDepth}-bit` : ''}
                     </td>
                   </tr>
                   {edid.screenWidthCm && edid.screenHeightCm && (
                     <tr>
-                      <td>Physical size</td>
+                      <td>{t('edid.identity.physicalSize')}</td>
                       <td>
                         {edid.screenWidthCm}×{edid.screenHeightCm} cm (
                         {(Math.hypot(edid.screenWidthCm, edid.screenHeightCm) / 2.54).toFixed(1)}″)
@@ -174,19 +183,19 @@ export function EdidPage(): React.JSX.Element {
                     </tr>
                   )}
                   <tr>
-                    <td>Gamma</td>
+                    <td>{t('edid.identity.gamma')}</td>
                     <td>{edid.gamma?.toFixed(2) ?? '—'}</td>
                   </tr>
                   <tr>
-                    <td>Checksum</td>
+                    <td>{t('edid.identity.checksum')}</td>
                     <td>
                       {edid.checksumOk ? (
                         <span className="badge ok">
-                          <BadgeCheck size={11} /> valid
+                          <BadgeCheck size={11} /> {t('edid.valid')}
                         </span>
                       ) : (
                         <span className="badge err">
-                          <BadgeX size={11} /> invalid
+                          <BadgeX size={11} /> {t('edid.invalid')}
                         </span>
                       )}
                     </td>
@@ -195,32 +204,42 @@ export function EdidPage(): React.JSX.Element {
               </table>
               <div className="row wrap" style={{ marginTop: 12, gap: 7 }}>
                 {edid.hasCeaExtension && <span className="badge neutral">CEA-861</span>}
-                {edid.ceaBasicAudio && <span className="badge neutral">Audio</span>}
+                {edid.ceaBasicAudio && <span className="badge neutral">{t('edid.badge.audio')}</span>}
                 {edid.ceaYcbcr444 && <span className="badge neutral">YCbCr 4:4:4</span>}
                 {edid.ceaYcbcr422 && <span className="badge neutral">YCbCr 4:2:2</span>}
                 {edid.hdr?.eotfPq && <span className="badge ok">HDR10 (PQ)</span>}
                 {edid.hdr?.eotfHlg && <span className="badge ok">HLG</span>}
-                {edid.hdr?.maxLuminance && <span className="badge neutral">{edid.hdr.maxLuminance} nits peak</span>}
+                {edid.hdr?.maxLuminance && (
+                  <span className="badge neutral">{t('edid.badge.peak', { nits: edid.hdr.maxLuminance })}</span>
+                )}
               </div>
             </Card>
 
-            <Card icon={Workflow} title="Measured gamut" subtitle="Chromaticity coordinates embedded in the EDID">
+            <Card icon={Workflow} title={t('edid.gamut.title')} subtitle={t('edid.gamut.sub')}>
               {edid.chromaticity ? (
                 <CieDiagram value={edid.chromaticity} onChange={() => undefined} disabled width={320} />
               ) : (
-                <span className="faint">No chromaticity data</span>
+                <span className="faint">{t('edid.noChromaticity')}</span>
               )}
             </Card>
           </div>
 
           <Card
             icon={MonitorCheck}
-            title={`Display modes (${edid.timings.length})`}
-            subtitle={edid.preferred ? `Preferred: ${edid.preferred.width}×${edid.preferred.height} @ ${edid.preferred.refreshHz.toFixed(2)} Hz` : undefined}
+            title={t('edid.modes.title', { count: edid.timings.length })}
+            subtitle={
+              edid.preferred
+                ? t('edid.modes.preferred', {
+                    width: edid.preferred.width,
+                    height: edid.preferred.height,
+                    hz: edid.preferred.refreshHz.toFixed(2)
+                  })
+                : undefined
+            }
             actions={
               <button type="button" className="btn primary small" disabled={exporting} onClick={() => void exportProfile()}>
                 <FileDown size={13} />
-                Export profile + EDID
+                {t('edid.export')}
               </button>
             }
           >
@@ -228,27 +247,28 @@ export function EdidPage(): React.JSX.Element {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Resolution</th>
-                    <th>Refresh</th>
-                    <th>Source</th>
-                    <th>Pixel clock</th>
+                    <th>{t('edid.modes.resolution')}</th>
+                    <th>{t('edid.modes.refresh')}</th>
+                    <th>{t('edid.modes.source')}</th>
+                    <th>{t('edid.modes.pixelClock')}</th>
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {edid.timings.map((t, i) => (
+                  {edid.timings.map((timing, i) => (
                     <tr key={i}>
                       <td className="mono">
-                        {t.width}×{t.height}
-                        {t.interlaced ? 'i' : ''}
+                        {timing.width}×{timing.height}
+                        {timing.interlaced ? 'i' : ''}
                       </td>
-                      <td className="mono">{t.refreshHz.toFixed(t.refreshHz % 1 === 0 ? 0 : 3)} Hz</td>
+                      <td className="mono">{timing.refreshHz.toFixed(timing.refreshHz % 1 === 0 ? 0 : 3)} Hz</td>
                       <td>
-                        {SOURCE_LABEL[t.source]}
-                        {t.vic ? ` ${t.vic}` : ''}
+                        {timing.source === 'cea-vic'
+                          ? `CEA-861 VIC${timing.vic ? ` ${timing.vic}` : ''}`
+                          : `${t(SOURCE_KEYS[timing.source] ?? 'edid.source.standard')}${timing.vic ? ` ${timing.vic}` : ''}`}
                       </td>
-                      <td className="mono">{t.pixelClockMHz ? `${t.pixelClockMHz.toFixed(2)} MHz` : '—'}</td>
-                      <td>{t === edid.preferred && <span className="badge ok">preferred</span>}</td>
+                      <td className="mono">{timing.pixelClockMHz ? `${timing.pixelClockMHz.toFixed(2)} MHz` : '—'}</td>
+                      <td>{timing === edid.preferred && <span className="badge ok">{t('edid.modes.preferredBadge')}</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -259,43 +279,39 @@ export function EdidPage(): React.JSX.Element {
       )}
 
       <div className="card-grid two">
-        <Card
-          icon={ShieldCheck}
-          title="EDID identity controls"
-          subtitle="Applied live through the driver pipe when online"
-        >
+        <Card icon={ShieldCheck} title={t('edid.controls.title')} subtitle={t('edid.controls.sub')}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
             <Toggle
               checked={draft.edid.customEdid}
               disabled={busy !== null}
-              onChange={(v) => void quickToggle('CUSTOMEDID', v, 'Custom EDID')}
-              label="Use custom EDID"
-              sublabel="Serve user_edid.bin to Windows instead of the built-in identity"
+              onChange={(v) => void quickToggle('CUSTOMEDID', v, t('quick.customEdid'))}
+              label={t('edid.controls.custom')}
+              sublabel={t('edid.controls.customSub')}
             />
             <Toggle
               checked={draft.edid.preventSpoof}
               disabled={busy !== null}
-              onChange={(v) => void quickToggle('PREVENTSPOOF', v, 'Prevent spoof')}
-              label="Prevent manufacturer spoofing"
-              sublabel="Keep the original manufacturer ID in the served EDID"
+              onChange={(v) => void quickToggle('PREVENTSPOOF', v, t('edid.controls.preventSpoof'))}
+              label={t('edid.controls.preventSpoof')}
+              sublabel={t('edid.controls.preventSpoofSub')}
             />
             <Toggle
               checked={draft.edid.edidCeaOverride}
               disabled={busy !== null}
-              onChange={(v) => void quickToggle('CEAOVERRIDE', v, 'CEA override')}
-              label="CEA extension override"
-              sublabel="Replace the CEA-861 block with driver-generated data"
+              onChange={(v) => void quickToggle('CEAOVERRIDE', v, t('edid.controls.cea'))}
+              label={t('edid.controls.cea')}
+              sublabel={t('edid.controls.ceaSub')}
             />
           </div>
         </Card>
 
         <Card
           icon={FolderOpen}
-          title="EDID integration"
-          subtitle="Auto-configure the driver from monitor_profile.xml"
+          title={t('edid.integration.title')}
+          subtitle={t('edid.integration.sub')}
           actions={
             <button type="button" className="btn ghost small" onClick={() => void window.vdd.system.openPath('edid')}>
-              <FolderOpen size={13} /> Open folder
+              <FolderOpen size={13} /> {t('edid.integration.openFolder')}
             </button>
           }
         >
@@ -303,25 +319,25 @@ export function EdidPage(): React.JSX.Element {
             <Toggle
               checked={draft.edidIntegration.enabled}
               onChange={(v) => patch((d) => (d.edidIntegration.enabled = v))}
-              label="Enable EDID integration"
+              label={t('edid.integration.enable')}
             />
             <Toggle
               checked={draft.edidIntegration.autoConfigureFromEdid}
               onChange={(v) => patch((d) => (d.edidIntegration.autoConfigureFromEdid = v))}
-              label="Auto-configure from profile"
-              sublabel="Resolutions, color and HDR come from the profile"
+              label={t('edid.integration.auto')}
+              sublabel={t('edid.integration.autoSub')}
             />
             <Toggle
               checked={draft.edidIntegration.overrideManualSettings}
               onChange={(v) => patch((d) => (d.edidIntegration.overrideManualSettings = v))}
-              label="Profile overrides manual settings"
+              label={t('edid.integration.override')}
             />
             <Toggle
               checked={draft.edidIntegration.fallbackOnError}
               onChange={(v) => patch((d) => (d.edidIntegration.fallbackOnError = v))}
-              label="Fall back to manual settings on error"
+              label={t('edid.integration.fallback')}
             />
-            <Field label="Profile path" hint="Relative to the driver folder">
+            <Field label={t('edid.integration.path')} hint={t('edid.integration.pathHint')}>
               <input
                 type="text"
                 value={draft.edidIntegration.edidProfilePath}

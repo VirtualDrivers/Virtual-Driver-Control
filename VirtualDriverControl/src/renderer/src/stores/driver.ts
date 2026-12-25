@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { t } from '@shared/i18n'
 import type { DriverStatus, GpuInfo, PipeToggleCommand, SystemInfo } from '@shared/types'
 import { useSettings } from './settings'
 import { useUi } from './ui'
@@ -37,6 +38,11 @@ interface DriverState {
 
 let initialized = false
 
+function countBusy(count: number): string {
+  if (count === 0) return t('driver.busy.removingAll')
+  return count === 1 ? t('driver.busy.reconfiguringSingle') : t('driver.busy.reconfiguring', { count })
+}
+
 export const useDriver = create<DriverState>((set, get) => ({
   status: null,
   iddcx: null,
@@ -54,7 +60,7 @@ export const useDriver = create<DriverState>((set, get) => ({
       if (previous && previous.level !== status.level) {
         const toast = useUi.getState().toast
         if (status.level === 'online') {
-          toast('success', 'Driver online', 'The virtual display driver is responding.')
+          toast('success', t('driver.toast.online'), t('driver.toast.onlineMsg'))
           // The live pipe may report a more precise IddCx version than the
           // offline build-table fallback - refresh now that it answers.
           void window.vdd.driver
@@ -62,7 +68,7 @@ export const useDriver = create<DriverState>((set, get) => ({
             .then((iddcx) => set({ iddcx }))
             .catch(() => undefined)
         } else if (previous.level === 'online') {
-          toast('warning', 'Driver went offline')
+          toast('warning', t('driver.toast.offline'))
         }
       }
     })
@@ -105,17 +111,17 @@ export const useDriver = create<DriverState>((set, get) => ({
 
     if (!status?.pipeConnected) {
       settings.patch((d) => (d.monitors.count = count))
-      toast('info', 'Driver offline', 'Display count staged - it will apply when the config is saved and the driver restarts.')
+      toast('info', t('driver.toast.offlineTitle'), t('driver.toast.countStagedMsg'))
       return
     }
 
-    set({ busy: count === 0 ? 'Removing all virtual displays…' : `Reconfiguring to ${count} display${count === 1 ? '' : 's'}…` })
+    set({ busy: countBusy(count) })
     try {
       const result = await window.vdd.pipe.setDisplayCount(count)
       if (result.ok) {
-        toast('success', `Display count set to ${count}`, `Driver reloaded in ${(result.durationMs / 1000).toFixed(1)}s`)
+        toast('success', t('driver.toast.countSet', { count }), t('driver.toast.reloadedIn', { seconds: (result.durationMs / 1000).toFixed(1) }))
       } else {
-        toast('error', 'Failed to set display count', result.error)
+        toast('error', t('driver.toast.countFailed'), result.error)
       }
     } finally {
       set({ busy: null })
@@ -132,18 +138,22 @@ export const useDriver = create<DriverState>((set, get) => ({
 
     if (!status?.pipeConnected) {
       settings.patch((d) => TOGGLE_PATCHES[name](d, value))
-      toast('info', `${label} staged`, 'Driver offline - save the configuration to persist this change.')
+      toast('info', t('driver.toast.staged', { label }), t('driver.toast.stagedMsg'))
       return
     }
 
     const reloads = name !== 'LOGGING' && name !== 'LOG_DEBUG'
-    if (reloads) set({ busy: `Applying ${label}…` })
+    if (reloads) set({ busy: t('driver.busy.applying', { label }) })
     try {
       const result = await window.vdd.pipe.toggle(name, value)
       if (result.ok) {
-        toast('success', `${label} ${value ? 'enabled' : 'disabled'}`, reloads ? 'Driver reloaded.' : undefined)
+        toast(
+          'success',
+          `${label} ${t(value ? 'common.enabled' : 'common.disabled')}`,
+          reloads ? t('driver.toast.reloaded') : undefined
+        )
       } else {
-        toast('error', `Failed to toggle ${label}`, result.error)
+        toast('error', t('driver.toast.toggleFailed', { label }), result.error)
       }
     } finally {
       if (reloads) set({ busy: null })
@@ -158,15 +168,15 @@ export const useDriver = create<DriverState>((set, get) => ({
 
     if (!status?.pipeConnected) {
       settings.patch((d) => (d.gpu.friendlyName = name))
-      toast('info', 'GPU staged', 'Driver offline - save the configuration to persist this change.')
+      toast('info', t('driver.toast.gpuStaged'), t('driver.toast.stagedMsg'))
       return
     }
 
-    set({ busy: `Assigning ${name}…` })
+    set({ busy: t('driver.busy.assigningGpu', { name }) })
     try {
       const result = await window.vdd.pipe.setGpu(name)
-      if (result.ok) toast('success', 'GPU assigned', `Virtual displays now render on ${name}.`)
-      else toast('error', 'Failed to assign GPU', result.error)
+      if (result.ok) toast('success', t('driver.toast.gpuAssigned'), t('driver.toast.gpuAssignedMsg', { name }))
+      else toast('error', t('driver.toast.gpuFailed'), result.error)
     } finally {
       set({ busy: null })
       await useSettings.getState().load()
@@ -188,27 +198,27 @@ export const useDriver = create<DriverState>((set, get) => ({
 
     const { status } = get()
     if (!status?.pipeConnected) {
-      toast('info', 'Saved', 'Driver offline - the new configuration loads on next driver start.')
+      toast('info', t('driver.toast.saved'), t('driver.toast.savedOfflineMsg'))
       return
     }
 
-    set({ busy: 'Reloading driver with new configuration…' })
+    set({ busy: t('driver.busy.reloading') })
     try {
       if (requiresDeviceRestart) {
         const result = await window.vdd.installer.restartDevice('display')
         if (result.ok) {
-          if (result.rebootRequired) toast('info', 'Configuration saved', 'Restart Windows to finish applying the changes.')
-          else toast('success', 'Configuration applied', 'Display driver restarted.')
+          if (result.rebootRequired) toast('info', t('driver.toast.configSaved'), t('driver.toast.restartWindows'))
+          else toast('success', t('driver.toast.appliedRestart'), t('driver.toast.driverRestarted'))
         } else {
-          toast('error', 'Display driver restart failed', result.error)
+          toast('error', t('driver.toast.restartFailed'), result.error)
         }
         return
       }
       const result = await window.vdd.pipe.setDisplayCount(count)
       if (result.ok) {
-        toast('success', 'Configuration applied', `Driver reloaded in ${(result.durationMs / 1000).toFixed(1)}s`)
+        toast('success', t('driver.toast.applied'), t('driver.toast.reloadedIn', { seconds: (result.durationMs / 1000).toFixed(1) }))
       } else {
-        toast('error', 'Reload failed', result.error)
+        toast('error', t('driver.toast.reloadFailed'), result.error)
       }
     } finally {
       set({ busy: null })

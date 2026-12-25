@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { DEFAULT_VDD_SETTINGS } from '@shared/defaults'
+import { t } from '@shared/i18n'
 import type { VddSettings } from '@shared/types'
 import { useUi } from './ui'
 
@@ -48,7 +49,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
           loadError: null
         })
       } else {
-        set({ loaded: true, loadError: result.error ?? 'Failed to load settings' })
+        set({ loaded: true, loadError: result.error ?? t('settings.loadFailed') })
       }
     } catch (error) {
       set({ loaded: true, loadError: error instanceof Error ? error.message : String(error) })
@@ -71,13 +72,13 @@ export const useSettings = create<SettingsState>((set, get) => ({
         set({ saved: clone(draft), dirty: false, isDefault: false })
         useUi
           .getState()
-          .toast('success', 'Configuration saved', result.backupCreated ? `Backup: ${result.backupCreated}` : undefined)
+          .toast('success', t('settings.toast.saved'), result.backupCreated ? t('settings.toast.backupCreated', { name: result.backupCreated }) : undefined)
         return true
       }
-      useUi.getState().toast('error', 'Save failed', result.error)
+      useUi.getState().toast('error', t('settings.toast.saveFailed'), result.error)
       return false
     } catch (error) {
-      useUi.getState().toast('error', 'Save failed', error instanceof Error ? error.message : String(error))
+      useUi.getState().toast('error', t('settings.toast.saveFailed'), error instanceof Error ? error.message : String(error))
       return false
     }
   }

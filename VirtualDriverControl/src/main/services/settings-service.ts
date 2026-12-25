@@ -4,6 +4,7 @@ import { promises as fs } from 'fs'
 import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { DEFAULT_VDD_SETTINGS } from '@shared/defaults'
+import { t } from '@shared/i18n'
 import {
   MAX_STATIC_DESKTOP_REENCODE_COUNT,
   type BackupInfo,
@@ -142,10 +143,10 @@ export class SettingsService {
   async restoreBackup(fileName: string): Promise<SaveResult> {
     try {
       if (!/^vdd_settings_[\d\-_]+\.xml$/.test(fileName)) {
-        return { ok: false, error: 'Invalid backup file name' }
+        return { ok: false, error: t('settings.error.backupName') }
       }
       const source = join(this.backupsDir, fileName)
-      if (!existsSync(source)) return { ok: false, error: 'Backup not found' }
+      if (!existsSync(source)) return { ok: false, error: t('settings.error.backupMissing') }
       const backupCreated = await this.backupCurrent()
       await fs.copyFile(source, this.settingsPath)
       return { ok: true, backupCreated }
@@ -178,15 +179,15 @@ export class SettingsService {
       try {
         const stat = await file.stat()
         if (!stat.isFile() || stat.size < 5 || stat.size > MAX_DISPLAY_ID_BYTES) {
-          return { ok: false, error: 'Select a standalone DisplayID descriptor between 5 bytes and 64 KiB.' }
+          return { ok: false, error: t('settings.error.displayIdSize') }
         }
         ({ bytesRead } = await file.read(buffer, 0, buffer.length, 0))
-        if (bytesRead !== stat.size) return { ok: false, error: 'The descriptor changed or could not be read completely.' }
+        if (bytesRead !== stat.size) return { ok: false, error: t('settings.error.displayIdChanged') }
       } finally {
         await file.close()
       }
       if (bytesRead >= EDID_HEADER.length && buffer.subarray(0, EDID_HEADER.length).equals(EDID_HEADER)) {
-        return { ok: false, error: 'This file contains an EDID header. Select a standalone DisplayID descriptor.' }
+        return { ok: false, error: t('settings.error.displayIdEdid') }
       }
       await fs.mkdir(folder, { recursive: true })
       await fs.writeFile(temp, buffer.subarray(0, bytesRead), { flag: 'wx' })

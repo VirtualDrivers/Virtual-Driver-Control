@@ -3,6 +3,8 @@ import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { promisify } from 'util'
+import { t, type Locale, type LocalePreference } from '@shared/i18n'
+import { resolveLocale } from '@shared/i18n'
 import { DEFAULT_BASE_DIR, type AppPreferences, type BaseDirResult } from '@shared/types'
 
 const execFileAsync = promisify(execFile)
@@ -19,6 +21,7 @@ const DEFAULT_PREFS: AppPreferences = {
   accent: '#4cc2ff',
   baseDir: DEFAULT_BASE_DIR,
   trayOnly: false,
+  locale: 'system',
   audioRoutes: []
 }
 
@@ -37,11 +40,21 @@ export class PrefsService {
     return this.prefs.baseDir || DEFAULT_BASE_DIR
   }
 
+  getLocalePreference(): LocalePreference {
+    return this.prefs.locale
+  }
+
+  /** Resolves the stored preference against the Windows locale. */
+  resolveLocale(systemLocale: string): Locale {
+    return resolveLocale(this.prefs.locale, systemLocale)
+  }
+
   set(patch: Partial<AppPreferences>): AppPreferences {
     const next: AppPreferences = { ...this.prefs, ...patch }
     if (typeof next.baseDir !== 'string' || next.baseDir.trim().length === 0) next.baseDir = DEFAULT_BASE_DIR
     if (!/^#[0-9a-fA-F]{6}$/.test(next.accent)) next.accent = DEFAULT_PREFS.accent
     if (!['dark', 'light', 'system'].includes(next.theme)) next.theme = 'dark'
+    if (!['system', 'en', 'zh-CN'].includes(next.locale)) next.locale = DEFAULT_PREFS.locale
     next.trayOnly = next.trayOnly === true
     if (!Array.isArray(next.audioRoutes)) next.audioRoutes = []
     next.audioRoutes = next.audioRoutes.slice(0, 16).filter(
@@ -91,7 +104,7 @@ export class PrefsService {
   async setBaseDir(rawPath: string): Promise<BaseDirResult> {
     const baseDir = normalizePath(rawPath)
     if (!SAFE_PATH_PATTERN.test(baseDir)) {
-      return { ok: false, prefs: this.prefs, error: 'Enter an absolute path like C:\\VirtualDisplayDriver' }
+      return { ok: false, prefs: this.prefs, error: t('prefs.error.path') }
     }
 
     if (!(await this.writeRegistryDirect(baseDir))) {
@@ -105,7 +118,7 @@ export class PrefsService {
       return {
         ok: false,
         prefs: this.prefs,
-        error: 'The VDDPATH registry value could not be updated (elevation declined?). Folder left unchanged.'
+        error: t('prefs.error.registry')
       }
     }
 

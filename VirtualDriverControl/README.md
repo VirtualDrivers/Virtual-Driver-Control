@@ -28,7 +28,8 @@ Electron + React + TypeScript, talking to the driver over its native named pipe.
 - **Console** — unified live feed: driver file logs (tailed), every pipe command's streamed response, and app events.
   Filterable by severity/source, with a raw command input for power users.
 - **Settings** — cursor, logging and auto-resolution options, a line-diff preview before every save, automatic
-  timestamped backups with restore, themes (dark/light/system) and accent colors.
+  timestamped backups with restore, themes (dark/light/system), accent colors, and the interface language
+  (English, Simplified Chinese, or follow Windows).
 
 ## Driver integration
 

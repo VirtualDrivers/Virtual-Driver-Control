@@ -7,6 +7,7 @@ import { dirname, join } from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { promisify } from 'util'
+import { t } from '@shared/i18n'
 import type { InstallProgress, LifecycleResult, ManagedDeviceState, ManagedDriverId, ReleaseInfo } from '@shared/types'
 
 const execFileAsync = promisify(execFile)
@@ -223,7 +224,7 @@ ConvertTo-Json -InputObject $devices -Compress`
       this.emitProgress({
         phase: 'install',
         percent: -1,
-        message: `${enabled ? 'Enabling' : 'Disabling'} Windows test signing (this may prompt for elevation)…`
+        message: t(enabled ? 'installer.progress.testSigningOn' : 'installer.progress.testSigningOff')
       })
       return this.runElevated(`
 Write-Output "== Windows test signing: ${enabled ? 'enable' : 'disable'} =="
@@ -252,15 +253,17 @@ if ($LASTEXITCODE -ne 0) {
     const target = clampInstances(instances, spec)
     return this.exclusive(async () => {
       const release = await this.latestRelease(driver)
-      if (!release.asset) return { ok: false, error: `Release ${release.tag} has no driver package for ${os.arch()}` }
+      if (!release.asset) {
+        return { ok: false, error: t('installer.error.noPackage', { tag: release.tag, arch: os.arch() }) }
+      }
 
       const url = new URL(release.asset.downloadUrl)
       if (url.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOSTS.has(url.hostname)) {
-        return { ok: false, error: `Refusing download from unexpected host: ${url.hostname}` }
+        return { ok: false, error: t('installer.error.host', { host: url.hostname }) }
       }
 
       if (!release.asset.sha256 || !/^[a-f\d]{64}$/i.test(release.asset.sha256)) {
-        return { ok: false, error: `GitHub did not publish a valid SHA-256 checksum for ${release.asset.name}` }
+        return { ok: false, error: t('installer.error.noChecksum', { name: release.asset.name }) }
       }
 
       const workDir = await fs.mkdtemp(join(app.getPath('temp'), `vdd-install-${driver}-`))
@@ -269,14 +272,17 @@ if ($LASTEXITCODE -ne 0) {
         await this.downloadFile(release.asset.downloadUrl, zipPath, release.asset.sizeBytes)
 
         // 2. Verify checksum against the digest GitHub publishes for the asset.
-        this.emitProgress({ phase: 'verify', percent: -1, message: 'Verifying package integrity…' })
+        this.emitProgress({ phase: 'verify', percent: -1, message: t('installer.progress.verifyPackage') })
         const actual = await fileSha256(zipPath)
         if (actual !== release.asset.sha256.toLowerCase()) {
-          return { ok: false, error: `Checksum mismatch - expected ${release.asset.sha256}, got ${actual}` }
+          return {
+            ok: false,
+            error: t('installer.error.checksumMismatch', { expected: release.asset.sha256, actual })
+          }
         }
 
         // 3. Extract.
-        this.emitProgress({ phase: 'extract', percent: -1, message: 'Extracting driver package…' })
+        this.emitProgress({ phase: 'extract', percent: -1, message: t('installer.progress.extract') })
         const extractDir = join(workDir, 'extracted')
         await execFileAsync(
           'powershell.exe',
@@ -284,19 +290,19 @@ if ($LASTEXITCODE -ne 0) {
           { windowsHide: true, timeout: 60_000 }
         )
         const infPath = await this.findFile(extractDir, new RegExp(`^${spec.infName.replace('.', '\\.')}$`, 'i'))
-        if (!infPath) return { ok: false, error: `Driver package did not contain ${spec.infName}` }
+        if (!infPath) return { ok: false, error: t('installer.error.infMissing', { inf: spec.infName }) }
         const packageDir = dirname(infPath)
 
         // 4. Make sure the nefcon install tool is available.
         const nefcon = await this.ensureNefcon()
 
         // 5. Elevated install.
-        this.emitProgress({ phase: 'install', percent: -1, message: `Installing ${spec.title} (this may prompt for elevation)…` })
+        this.emitProgress({ phase: 'install', percent: -1, message: t('installer.progress.install', { title: spec.title }) })
         const result = await this.runElevated(this.buildInstallScript(driver, packageDir, target, nefcon))
         if (!result.ok) return result
 
         // 6. Record the release tag alongside the version Windows started.
-        this.emitProgress({ phase: 'finalize', percent: -1, message: 'Finishing up…' })
+        this.emitProgress({ phase: 'finalize', percent: -1, message: t('installer.progress.finish') })
         const version = result.detail?.match(/^RESULT: Windows started \d+ device\(s\) on version ([\d.]+)\.$/m)?.[1]
         if (!result.rebootRequired && version) {
           await fs.writeFile(this.markerPath(driver), JSON.stringify({ tag: release.tag, version }), 'utf8').catch(() => undefined)
@@ -311,7 +317,11 @@ if ($LASTEXITCODE -ne 0) {
   async uninstall(driver: ManagedDriverId): Promise<LifecycleResult> {
     return this.exclusive(async () => {
       const nefcon = await this.ensureNefcon()
-      this.emitProgress({ phase: 'install', percent: -1, message: `Removing ${DRIVERS[driver].title} (this may prompt for elevation)…` })
+      this.emitProgress({
+        phase: 'install',
+        percent: -1,
+        message: t('installer.progress.remove', { title: DRIVERS[driver].title })
+      })
       const result = await this.runElevated(this.buildUninstallScript(driver, nefcon))
       if (result.ok) await fs.rm(this.markerPath(driver), { force: true }).catch(() => undefined)
       return result
@@ -320,7 +330,7 @@ if ($LASTEXITCODE -ne 0) {
 
   async restartDevice(driver: ManagedDriverId): Promise<LifecycleResult> {
     return this.exclusive(async () => {
-      this.emitProgress({ phase: 'install', percent: -1, message: 'Restarting device (this may prompt for elevation)…' })
+      this.emitProgress({ phase: 'install', percent: -1, message: t('installer.progress.restart') })
       return this.runElevated(this.buildRestartScript(driver))
     })
   }
@@ -328,11 +338,17 @@ if ($LASTEXITCODE -ne 0) {
   /** Create or remove device nodes so exactly `count` instances exist (audio driver). */
   async setInstances(driver: ManagedDriverId, count: number): Promise<LifecycleResult> {
     const spec = DRIVERS[driver]
-    if (spec.maxInstances < 2) return { ok: false, error: `${spec.title} does not support multiple instances` }
+    if (spec.maxInstances < 2) return { ok: false, error: t('installer.error.noInstances', { title: spec.title }) }
     const target = clampInstances(count, spec)
     return this.exclusive(async () => {
       const nefcon = await this.ensureNefcon()
-      this.emitProgress({ phase: 'install', percent: -1, message: `Setting ${spec.title} to ${target} device${target === 1 ? '' : 's'}…` })
+      this.emitProgress({
+        phase: 'install',
+        percent: -1,
+        message: target === 1
+          ? t('installer.progress.instancesSingle', { title: spec.title })
+          : t('installer.progress.instances', { title: spec.title, count: target })
+      })
       return this.runElevated(this.buildSetInstancesScript(driver, target, nefcon))
     })
   }
@@ -358,12 +374,12 @@ if ($LASTEXITCODE -ne 0) {
     const expected = NEFCON.binarySha256[archDir]
     if (await fileSha256(exePath).catch(() => null) === expected) return exePath
 
-    this.emitProgress({ phase: 'download', percent: -1, message: `Downloading nefcon ${NEFCON.tag} (device install tool)…` })
+    this.emitProgress({ phase: 'download', percent: -1, message: t('installer.progress.nefcon', { tag: NEFCON.tag }) })
     const zipPath = join(app.getPath('temp'), `nefcon-${Date.now()}.zip`)
     try {
       await this.downloadFile(NEFCON.url, zipPath, 0)
 
-      this.emitProgress({ phase: 'verify', percent: -1, message: 'Verifying nefcon integrity…' })
+      this.emitProgress({ phase: 'verify', percent: -1, message: t('installer.progress.verifyNefcon') })
       const actual = await fileSha256(zipPath)
       if (actual !== NEFCON.sha256) {
         throw new Error(`nefcon download failed checksum verification (expected ${NEFCON.sha256}, got ${actual})`)
@@ -376,7 +392,7 @@ if ($LASTEXITCODE -ne 0) {
         { windowsHide: true, timeout: 60_000 }
       )
       if (await fileSha256(exePath).catch(() => null) !== expected) {
-        throw new Error('The extracted nefcon binary did not match its expected checksum')
+        throw new Error(t('installer.error.nefconChecksum'))
       }
       return exePath
     } finally {
@@ -385,7 +401,7 @@ if ($LASTEXITCODE -ne 0) {
   }
 
   private async exclusive(operation: () => Promise<LifecycleResult>): Promise<LifecycleResult> {
-    if (this.busy) return { ok: false, error: 'Another driver operation is already running' }
+    if (this.busy) return { ok: false, error: t('installer.error.busy') }
     this.busy = true
     try {
       return await operation()
@@ -401,10 +417,10 @@ if ($LASTEXITCODE -ne 0) {
       headers: { 'User-Agent': 'Virtual-Driver-Control' },
       signal: AbortSignal.timeout(90_000)
     })
-    if (!response.ok || !response.body) throw new Error(`Download failed with HTTP ${response.status}`)
+    if (!response.ok || !response.body) throw new Error(t('installer.error.download', { status: response.status }))
     if (!ALLOWED_DOWNLOAD_HOSTS.has(new URL(response.url).hostname)) {
       await response.body.cancel()
-      throw new Error('The download redirected to an unexpected host')
+      throw new Error(t('installer.error.redirect'))
     }
 
     const total = Number(response.headers.get('content-length')) || expectedSize || 0
@@ -419,7 +435,12 @@ if ($LASTEXITCODE -ne 0) {
         reportProgress({
           phase: 'download',
           percent: total > 0 ? Math.min(100, Math.round((received / total) * 100)) : -1,
-          message: `Downloading ${(received / 1024).toFixed(0)} KB${total > 0 ? ` of ${(total / 1024).toFixed(0)} KB` : ''}…`
+          message: total > 0
+            ? t('installer.progress.downloading', {
+                received: (received / 1024).toFixed(0),
+                total: (total / 1024).toFixed(0)
+              })
+            : t('installer.progress.downloadingUnknown', { received: (received / 1024).toFixed(0) })
         })
         yield value
       }
@@ -490,7 +511,7 @@ if ($LASTEXITCODE -ne 0) {
           const failure = error as { code?: number; message?: string; stderr?: string }
           // UAC decline surfaces as a launcher error ("canceled by the user").
           if (/canceled|cancelled/i.test(`${failure.message ?? ''} ${failure.stderr ?? ''}`)) {
-            return { ok: false, error: 'Elevation was declined - the operation was cancelled.' }
+            return { ok: false, error: t('installer.error.elevationDeclined') }
           }
           exitCode = failure.code ?? 1
         }
@@ -501,7 +522,7 @@ if ($LASTEXITCODE -ne 0) {
       if (exitCode === 0) return { ok: true, detail }
       if (exitCode === 3010) return { ok: true, rebootRequired: true, detail }
       const reason = detail.match(/^RESULT: (.+)$/m)?.[1]
-      return { ok: false, error: reason ?? `Operation failed (exit ${exitCode})`, detail }
+      return { ok: false, error: reason ?? t('installer.error.failed', { code: exitCode }), detail }
     } finally {
       void fs.rm(scriptPath, { force: true }).catch(() => undefined)
       void fs.rm(logPath, { force: true }).catch(() => undefined)
@@ -563,7 +584,7 @@ function Get-BoundDriverVersion($device) {
 Write-Output "== ${spec.title} install =="
 $versionLine = Select-String -LiteralPath $inf -Pattern '^\\s*DriverVer\\s*=\\s*[^,]+,\\s*([0-9.]+)' | Select-Object -First 1
 $expectedVersion = if ($versionLine) { $versionLine.Matches[0].Groups[1].Value -as [version] }
-if (!$expectedVersion) { Stop-DriverInstall 'The package INF does not specify a driver version.' }
+if (!$expectedVersion) { Stop-DriverInstall ${psLiteral(t('installer.error.infNoVersion'))} }
 foreach ($device in Get-InstalledDriverDevices) {
   $boundVersion = Get-BoundDriverVersion $device
   if ($boundVersion -gt $expectedVersion) {

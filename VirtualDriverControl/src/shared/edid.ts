@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { EdidChromaticity, EdidHdrMetadata, EdidTiming, ParsedEdid } from './types'
 
 /**
@@ -224,12 +225,12 @@ export function parseEdid(input: Uint8Array): ParsedEdid {
   }
 
   if (bytes.length < 128) {
-    result.errors.push(`EDID must be at least 128 bytes (got ${bytes.length})`)
+    result.errors.push(t('edid.error.minLength', { bytes: bytes.length }))
     return result
   }
   for (let i = 0; i < 8; i++) {
     if (bytes[i] !== EDID_HEADER[i]) {
-      result.errors.push('Invalid EDID header magic')
+      result.errors.push(t('edid.error.header'))
       return result
     }
   }
@@ -237,7 +238,7 @@ export function parseEdid(input: Uint8Array): ParsedEdid {
   let checksum = 0
   for (let i = 0; i < 128; i++) checksum = (checksum + bytes[i]) & 0xff
   result.checksumOk = checksum === 0
-  if (!result.checksumOk) result.errors.push('Base block checksum mismatch')
+  if (!result.checksumOk) result.errors.push(t('edid.error.checksum'))
 
   result.manufacturerId = decodeManufacturerId(bytes[8], bytes[9])
   result.productCode = bytes[10] | (bytes[11] << 8)
@@ -346,14 +347,14 @@ export function parseEdid(input: Uint8Array): ParsedEdid {
   for (let ext = 1; ext <= result.extensionCount; ext++) {
     const base = ext * 128
     if (base + 128 > bytes.length) {
-      result.errors.push(`Extension block ${ext} declared but missing from file`)
+      result.errors.push(t('edid.error.extensionMissing', { index: ext }))
       break
     }
     if (bytes[base] === 0x02) {
       try {
         parseCeaBlock(bytes, base, result)
       } catch {
-        result.errors.push(`Failed to parse CEA extension block ${ext}`)
+        result.errors.push(t('edid.error.ceaParse', { index: ext }))
       }
     }
   }

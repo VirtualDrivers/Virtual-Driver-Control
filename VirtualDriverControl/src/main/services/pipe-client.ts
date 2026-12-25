@@ -5,6 +5,7 @@ import { createConnection, Socket } from 'net'
 import { join } from 'path'
 import { promisify } from 'util'
 import { app } from 'electron'
+import { t } from '@shared/i18n'
 import type { DriverIddCxFeatures, DriverLiveSettings, PipeResult, PipeToggleCommand } from '@shared/types'
 
 const execFileAsync = promisify(execFile)
@@ -155,10 +156,10 @@ export class PipeClient extends EventEmitter {
     const result = await this.send(`SETREENCODECOUNT ${count}`)
     if (!result.ok || result.response.includes('QUEUED REENCODECOUNT')) return result
     const error = result.response.includes('REENCODECOUNT_ACCESS_DENIED')
-      ? 'Run Virtual Driver Control as administrator to apply a live count.'
+      ? t('pipe.error.reencodeAdmin')
       : result.response.includes('IDDCX_REENCODE_UNAVAILABLE')
-        ? 'The running driver or Windows runtime does not support live reencode changes.'
-        : 'The driver did not acknowledge the reencode request.'
+        ? t('pipe.error.reencodeUnsupported')
+        : t('pipe.error.reencodeNoAck')
     return { ...result, ok: false, error }
   }
 
@@ -176,14 +177,14 @@ export class PipeClient extends EventEmitter {
       return this.finish(command, started, options, {
         ok: false,
         response: '',
-        error: 'RELOAD_DRIVER is blocked: it causes undefined behavior in the driver. Use SETDISPLAYCOUNT instead.'
+        error: t('pipe.error.reloadBlocked')
       })
     }
     if (command.length > 127) {
       return this.finish(command, started, options, {
         ok: false,
         response: '',
-        error: 'Command exceeds the 127 character pipe buffer limit.'
+        error: t('pipe.error.tooLong')
       })
     }
 
@@ -245,7 +246,7 @@ export class PipeClient extends EventEmitter {
       const retryUntil = performance.now() + Math.min(timeoutMs, CONNECT_RETRY_WINDOW_MS)
 
       const overallTimer = setTimeout(() => {
-        fail(new Error(`Pipe command timed out after ${Math.round(timeoutMs / 1000)}s`))
+        fail(new Error(t('pipe.error.timeout', { seconds: Math.round(timeoutMs / 1000) })))
       }, timeoutMs)
 
       const succeed = (): void => {
@@ -265,7 +266,7 @@ export class PipeClient extends EventEmitter {
         socket?.destroy()
         const code = (error as NodeJS.ErrnoException).code
         const friendly =
-          code === 'ENOENT' || code === 'EBUSY' ? new Error('Could not connect to the driver pipe') : error
+          code === 'ENOENT' || code === 'EBUSY' ? new Error(t('pipe.error.connect')) : error
         reject(friendly)
       }
 
@@ -274,7 +275,7 @@ export class PipeClient extends EventEmitter {
         socket = client
         let connected = false
         client.setTimeout(CONNECT_TIMEOUT_MS, () => {
-          if (client.connecting) fail(new Error('Timed out connecting to driver pipe'))
+          if (client.connecting) fail(new Error(t('pipe.error.connectTimeout')))
         })
         client.on('connect', () => {
           connected = true
@@ -340,8 +341,8 @@ export class PipeClient extends EventEmitter {
       return Buffer.from(stdout.trim(), 'base64')
     } catch (error) {
       const code = (error as { code?: number }).code
-      if (code === 3) throw new Error('Timed out connecting to driver pipe')
-      if (code === 4) throw new Error(`Pipe command timed out after ${Math.round(timeoutMs / 1000)}s`)
+      if (code === 3) throw new Error(t('pipe.error.connectTimeout'))
+      if (code === 4) throw new Error(t('pipe.error.timeout', { seconds: Math.round(timeoutMs / 1000) }))
       throw error instanceof Error ? error : new Error(String(error))
     }
   }

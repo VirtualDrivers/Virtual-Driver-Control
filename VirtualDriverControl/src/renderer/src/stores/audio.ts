@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { t } from '@shared/i18n'
 import { SYSTEM_AUDIO_SOURCE, type AudioEndpoint, type AudioRoute } from '@shared/types'
 import { audioRouter } from '@renderer/utils/audio-router'
 import { useUi } from './ui'
@@ -73,7 +74,7 @@ export const useAudio = create<AudioState>((set, get) => ({
         active.delete(routeId)
         return {
           activeRoutes: active,
-          routeErrors: { ...s.routeErrors, [routeId]: 'Source device stopped (unplugged or removed)' }
+          routeErrors: { ...s.routeErrors, [routeId]: t('audio.error.sourceStopped') }
         }
       })
     })
@@ -119,7 +120,7 @@ export const useAudio = create<AudioState>((set, get) => ({
       const dedupe = (kind: MediaDeviceKind): WebAudioDevice[] =>
         devices
           .filter((d) => d.kind === kind && d.deviceId !== 'default' && d.deviceId !== 'communications')
-          .map((d) => ({ deviceId: d.deviceId, label: d.label || 'Unnamed device' }))
+          .map((d) => ({ deviceId: d.deviceId, label: d.label || t('audio.unnamed') }))
       set({ webInputs: dedupe('audioinput'), webOutputs: dedupe('audiooutput') })
     } catch {
       // media enumeration unavailable
@@ -135,7 +136,7 @@ export const useAudio = create<AudioState>((set, get) => ({
       window.setTimeout(() => {
         volumeTimers.delete(id)
         window.vdd.audio.setVolume(id, volume).catch((error: unknown) => {
-          useUi.getState().toast('error', 'Volume change failed', error instanceof Error ? error.message : String(error))
+          useUi.getState().toast('error', t('audio.toast.volumeFailed'), error instanceof Error ? error.message : String(error))
         })
       }, 150)
     )
@@ -146,7 +147,7 @@ export const useAudio = create<AudioState>((set, get) => ({
     try {
       await window.vdd.audio.setMute(id, muted)
     } catch (error) {
-      useUi.getState().toast('error', 'Mute change failed', error instanceof Error ? error.message : String(error))
+      useUi.getState().toast('error', t('audio.toast.muteFailed'), error instanceof Error ? error.message : String(error))
       await get().refreshEndpoints()
     }
   },
@@ -156,9 +157,9 @@ export const useAudio = create<AudioState>((set, get) => ({
       await window.vdd.audio.setDefault(id)
       await get().refreshEndpoints()
       const endpoint = get().endpoints.find((e) => e.id === id)
-      useUi.getState().toast('success', 'Default device changed', endpoint?.name)
+      useUi.getState().toast('success', t('audio.toast.defaultChanged'), endpoint?.name)
     } catch (error) {
-      useUi.getState().toast('error', 'Failed to set default device', error instanceof Error ? error.message : String(error))
+      useUi.getState().toast('error', t('audio.toast.defaultFailed'), error instanceof Error ? error.message : String(error))
     }
   },
 

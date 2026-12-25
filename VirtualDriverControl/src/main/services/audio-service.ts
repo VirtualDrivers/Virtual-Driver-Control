@@ -3,6 +3,7 @@ import { app } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { promisify } from 'util'
+import { t } from '@shared/i18n'
 import type { AudioEndpoint } from '@shared/types'
 
 const execFileAsync = promisify(execFile)
@@ -280,30 +281,30 @@ export class AudioService {
   async setDefaultEndpoint(id: string): Promise<void> {
     this.assertId(id)
     const out = await this.run(`$rc = [VddAudio.AudioCtl]::SetDefault('${id}'); Write-Output "RC=$rc"`)
-    this.assertRc(out, 'set default device')
+    this.assertRc(out)
   }
 
   async setVolume(id: string, volume: number): Promise<void> {
     this.assertId(id)
     const level = Math.min(1, Math.max(0, volume))
     const out = await this.run(`$rc = [VddAudio.AudioCtl]::SetVolume('${id}', ${level.toFixed(4)}); Write-Output "RC=$rc"`)
-    this.assertRc(out, 'set volume')
+    this.assertRc(out)
   }
 
   async setMute(id: string, muted: boolean): Promise<void> {
     this.assertId(id)
     const out = await this.run(`$rc = [VddAudio.AudioCtl]::SetMute('${id}', $${muted ? 'true' : 'false'}); Write-Output "RC=$rc"`)
-    this.assertRc(out, 'set mute')
+    this.assertRc(out)
   }
 
   private assertId(id: string): void {
-    if (!ENDPOINT_ID_PATTERN.test(id)) throw new Error('Invalid audio endpoint id')
+    if (!ENDPOINT_ID_PATTERN.test(id)) throw new Error(t('audio.error.invalidId'))
   }
 
-  private assertRc(stdout: string, operation: string): void {
+  private assertRc(stdout: string): void {
     const match = /RC=(-?\d+)/.exec(stdout)
     if (!match || Number(match[1]) !== 0) {
-      throw new Error(`Failed to ${operation} (HRESULT ${match ? match[1] : 'unknown'})`)
+      throw new Error(t('audio.error.failed', { code: match ? match[1] : 'unknown' }))
     }
   }
 }
